@@ -25,6 +25,8 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       if (props.value !== undefined) setValue(String(props.value));
     }, [props.value]);
 
+    const isRtl = document.documentElement.dir === 'rtl';
+
     const commit = (next: string) => {
       setValue(next);
       props.onChange?.({
@@ -46,6 +48,11 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       commit(String(rounded));
     };
 
+    const decPos = isRtl ? 'end-0 pe-1.5' : 'start-0 ps-1.5';
+    const incPos = isRtl ? 'start-0 ps-1.5' : 'end-0 pe-1.5';
+    const unitMargin = isRtl ? 'me-1' : 'ms-1';
+    const inputPad = isRtl ? 'pe-11 ps-12' : 'ps-11 pe-12';
+
     return (
       <div className="form-group">
         {label && (
@@ -54,7 +61,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           </label>
         )}
         <div className="relative">
-          <div className="absolute inset-y-0 start-0 flex items-center ps-1.5">
+          <div className={`absolute inset-y-0 flex items-center ${decPos}`}>
             <button
               type="button"
               onClick={() => nudge(-1)}
@@ -66,8 +73,8 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
               </svg>
             </button>
           </div>
-          <div className="absolute inset-y-0 end-0 flex items-center pe-1.5">
-            {unit && <span className="ms-1 text-xs text-theme-text-muted">{unit}</span>}
+          <div className={`absolute inset-y-0 flex items-center ${incPos}`}>
+            {unit && <span className={`${unitMargin} text-xs text-theme-text-muted`}>{unit}</span>}
             <button
               type="button"
               onClick={() => nudge(1)}
@@ -89,7 +96,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
             min={min}
             max={max}
             step={step}
-            className={cn('input ps-11 pe-12 text-center', error && 'input-error', className)}
+            className={cn(`input ${inputPad} text-center`, error && 'input-error', className)}
             aria-invalid={error ? 'true' : undefined}
             aria-describedby={
               error ? `${inputId}-error` : helperText ? `${inputId}-helper` : undefined

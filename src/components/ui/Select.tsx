@@ -18,6 +18,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
   ({ className, label, error, helperText, options, placeholder, id, ...props }, ref) => {
     const generatedId = React.useId();
     const selectId = id ?? generatedId;
+    const isRtl = document.documentElement.dir === 'rtl';
 
     return (
       <div className="form-group">
@@ -29,7 +30,12 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         <select
           ref={ref}
           id={selectId}
-          className={cn('select', error && 'input-error', className)}
+          className={cn(
+            'select',
+            isRtl ? 'pe-3 ps-10' : 'ps-3 pe-10',
+            error && 'input-error',
+            className
+          )}
           aria-invalid={error ? 'true' : undefined}
           aria-describedby={
             error ? `${selectId}-error` : helperText ? `${selectId}-helper` : undefined

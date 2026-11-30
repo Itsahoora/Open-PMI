@@ -17,6 +17,12 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
     const inputId = id ?? generatedId;
     const leading = startIcon ?? leftIcon;
     const trailing = endIcon ?? rightIcon;
+    const isRtl = document.documentElement.dir === 'rtl';
+
+    const leadingPos = isRtl ? 'end-0 pe-3' : 'start-0 ps-3';
+    const leadingPad = isRtl ? 'pe-10' : 'ps-10';
+    const trailingPos = isRtl ? 'start-0 ps-3' : 'end-0 pe-3';
+    const trailingPad = isRtl ? 'ps-10' : 'pe-10';
 
     return (
       <div className="form-group">
@@ -27,7 +33,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         )}
         <div className="relative">
           {leading && (
-            <div className="pointer-events-none absolute inset-y-0 start-0 flex items-center ps-3 text-theme-text-muted">
+            <div className={`pointer-events-none absolute inset-y-0 flex items-center text-theme-text-muted ${leadingPos}`}>
               {leading}
             </div>
           )}
@@ -36,8 +42,8 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             id={inputId}
             className={cn(
               'input',
-              leading && 'ps-10',
-              trailing && 'pe-10',
+              leading && leadingPad,
+              trailing && trailingPad,
               error && 'input-error',
               className
             )}
@@ -48,7 +54,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             {...props}
           />
           {trailing && (
-            <div className="pointer-events-none absolute inset-y-0 end-0 flex items-center pe-3 text-theme-text-muted">
+            <div className={`pointer-events-none absolute inset-y-0 flex items-center text-theme-text-muted ${trailingPos}`}>
               {trailing}
             </div>
           )}

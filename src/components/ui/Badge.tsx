@@ -1,5 +1,6 @@
 import React from 'react';
 import { cn } from '../../utils/cn';
+import { useI18n } from '../../i18n';
 
 interface BadgeProps {
   children: React.ReactNode;
@@ -9,6 +10,9 @@ interface BadgeProps {
 }
 
 export function Badge({ children, variant = 'neutral', className, dot }: BadgeProps) {
+  const { dir } = useI18n();
+  const isRtl = dir === 'rtl';
+
   const variantClasses = {
     primary: 'badge-primary',
     success: 'badge-success',
@@ -24,7 +28,8 @@ export function Badge({ children, variant = 'neutral', className, dot }: BadgePr
       {dot && (
         <span
           className={cn(
-            'me-1.5 h-1.5 w-1.5 rounded-full',
+            isRtl ? 'ms-1.5' : 'me-1.5',
+            'h-1.5 w-1.5 rounded-full',
             variant === 'primary' && 'bg-theme-accent',
             variant === 'success' && 'bg-theme-success',
             variant === 'warning' && 'bg-theme-warning',

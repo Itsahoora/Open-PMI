@@ -472,6 +472,22 @@
     background-position: left 1rem center;
   }
 
+  /* RTL input: swap leading/trailing icon positions and padding */
+  html[dir='rtl'] .input {
+    padding-inline-start: 2.5rem;
+    padding-inline-end: 0.625rem;
+  }
+
+  html[dir='rtl'] .input::placeholder {
+    text-align: right;
+  }
+
+  /* RTL select: swap padding */
+  html[dir='rtl'] .select {
+    padding-inline-start: 2.5rem;
+    padding-inline-end: 0.625rem;
+  }
+
   /* ---------- Badges ---------- */
   .badge {
     @apply inline-flex items-center gap-1.5 px-3 py-1 text-[10px] font-semibold leading-5;

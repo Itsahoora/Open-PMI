@@ -23,7 +23,8 @@ export function ProgressBar({
   size = 'md',
   className,
 }: ProgressBarProps) {
-  const { formatPercent } = useI18n();
+  const { formatPercent, dir } = useI18n();
+  const isRtl = dir === 'rtl';
   const span = max - min || 1;
   const percentage = Math.max(0, Math.min(100, ((value - min) / span) * 100));
 
@@ -48,7 +49,7 @@ export function ProgressBar({
       <div className={cn('progress-bar', sizeClasses[size])}>
         <div
           className={cn('progress-fill', variantColors[variant])}
-          style={{ width: `${percentage}%` }}
+          style={{ width: `${percentage}%`, marginLeft: isRtl ? 'auto' : undefined }}
           role="progressbar"
           aria-valuenow={value}
           aria-valuemin={min}

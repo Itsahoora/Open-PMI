@@ -79,7 +79,7 @@ export function Dashboard() {
             {t('dashboard.subtitle')}
           </p>
         </div>
-        <Badge variant={failed ? 'danger' : 'success'} dot className="ml-auto">
+        <Badge variant={failed ? 'danger' : 'success'} dot className="me-auto">
           {failed ? t('common.loadFailed') : t('dashboard.runningNormally')}
         </Badge>
       </header>
@@ -144,7 +144,7 @@ export function Dashboard() {
                     <p className="mt-2 text-xs text-theme-text-secondary">{t(copy.short)}</p>
                   </div>
                 </div>
-                <Badge variant={ready ? 'success' : 'danger'} dot className="ml-auto">
+                <Badge variant={ready ? 'success' : 'danger'} dot className="me-auto">
                   {t(ready ? 'status.loaded' : 'status.missing')}
                 </Badge>
               </div>
