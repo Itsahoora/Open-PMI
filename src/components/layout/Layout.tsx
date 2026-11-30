@@ -1,0 +1,69 @@
+import React, { useEffect, useState } from 'react';
+import { Outlet, useLocation } from 'react-router-dom';
+import { cn } from '../../utils/cn';
+import { useI18n } from '../../i18n';
+import { Sidebar } from './Sidebar';
+import { Header } from './Header';
+
+export function Layout() {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const location = useLocation();
+  const { t } = useI18n();
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
+
+  return (
+    <div className="min-h-screen bg-theme-bg/60">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:z-[10000] focus:start-4 focus:top-4 focus:rounded-lg focus:bg-theme-panel focus:px-4 focus:py-2 focus:text-theme-text"
+      >
+        {t('a11y.skip')}
+      </a>
+
+      <div className="hidden lg:block">
+        <Sidebar
+          collapsed={sidebarCollapsed}
+          onToggle={() => setSidebarCollapsed((value) => !value)}
+        />
+      </div>
+
+      {mobileMenuOpen && (
+        <>
+          <button
+            type="button"
+            className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm lg:hidden"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label={t('header.closeMenu')}
+          />
+          <div className="lg:hidden">
+            <Sidebar collapsed={false} onToggle={() => setMobileMenuOpen(false)} />
+          </div>
+        </>
+      )}
+
+      <Header
+        onMenuClick={() => setMobileMenuOpen(true)}
+        sidebarCollapsed={sidebarCollapsed}
+      />
+
+      <main
+        className={cn(
+          'min-h-screen pt-20 transition-[margin] duration-300 ease-out',
+          sidebarCollapsed ? 'lg:ms-16' : 'lg:ms-64'
+        )}
+        id="main-content"
+        role="main"
+      >
+        <div className="mx-auto max-w-[1500px] p-4 sm:p-6 xl:p-8">
+          <div key={location.pathname} className="animate-page">
+            <Outlet />
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
