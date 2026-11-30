@@ -67,28 +67,28 @@ export function TitanicProject() {
   }, []);
 
   return (
-    <div className="animate-page space-y-7">
-      <header className="animate-card flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-3">
+    <div className="animate-page space-y-8">
+      <header className="animate-card flex flex-wrap items-start justify-between gap-5">
+        <div className="flex items-start gap-4">
           <Link
             to="/projects"
             aria-label={t('project.back')}
-            className="rounded-xl border border-theme-border p-2 text-theme-text-secondary transition-colors hover:text-theme-accent hover:bg-theme-accent-dim"
+            className="rounded-xl border border-theme-border p-2.5 text-theme-text-secondary transition-colors hover:text-theme-accent hover:bg-theme-accent-dim"
           >
             <ChevronLeft className="rtl-forward h-5 w-5" aria-hidden="true" />
           </Link>
-          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-theme-accent-dim text-theme-accent">
-            <FlaskConical className="h-6 w-6" aria-hidden="true" />
+          <span className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-theme-accent-dim text-theme-accent shadow-glow">
+            <FlaskConical className="h-7 w-7" aria-hidden="true" />
           </span>
           <div>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded bg-theme-accent-dim/50 text-theme-accent">
+            <div className="flex items-center gap-3 mb-3">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-theme-accent-dim/50 text-theme-accent">
                 <Zap className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
               <p className="section-kicker">{t('projects.kicker')}</p>
             </div>
-            <h1 className="text-3xl font-bold text-theme-text sm:text-4xl">{t('project.titanic.name')}</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-theme-text-secondary">
+            <h1 className="text-3xl font-bold text-theme-text sm:text-5xl tracking-tight">{t('project.titanic.name')}</h1>
+            <p className="mt-3 max-w-3xl text-sm leading-relaxed text-theme-text-secondary">
               {t('project.titanic.short')}
             </p>
           </div>
@@ -107,12 +107,12 @@ export function TitanicProject() {
       {loadError && (
         <div
           role="alert"
-          className="animate-card flex items-start gap-3 rounded-xl border border-theme-danger/30 bg-theme-danger-dim p-4"
+          className="animate-card flex items-start gap-4 rounded-2xl border border-theme-danger/30 bg-theme-danger-dim p-5"
         >
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-theme-danger" aria-hidden="true" />
+          <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-theme-danger" aria-hidden="true" />
           <div>
             <p className="font-semibold text-theme-danger">{t('form.errorTitle')}</p>
-            <p className="mt-1 text-sm text-theme-text-secondary">{t('project.loadError')}</p>
+            <p className="mt-2 text-sm text-theme-text-secondary">{t('project.loadError')}</p>
           </div>
         </div>
       )}
@@ -125,7 +125,7 @@ export function TitanicProject() {
           id="predict-tab"
           onClick={() => setActiveTab('predict')}
           className={cn(
-            'flex items-center gap-2 rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors -mb-px',
+            'flex items-center gap-2 rounded-t-lg border-b-2 px-5 py-3 text-sm font-semibold transition-colors -mb-[1px]',
             activeTab === 'predict'
               ? 'border-theme-accent text-theme-accent'
               : 'border-transparent text-theme-text-secondary hover:text-theme-text'
@@ -141,7 +141,7 @@ export function TitanicProject() {
           id="info-tab"
           onClick={() => setActiveTab('info')}
           className={cn(
-            'flex items-center gap-2 rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors -mb-px',
+            'flex items-center gap-2 rounded-t-lg border-b-2 px-5 py-3 text-sm font-semibold transition-colors -mb-[1px]',
             activeTab === 'info'
               ? 'border-theme-accent text-theme-accent'
               : 'border-transparent text-theme-text-secondary hover:text-theme-text'
@@ -167,57 +167,57 @@ export function TitanicProject() {
       <Panel
         title={t('project.about')}
         subtitle={t('project.aboutSubtitle')}
-        icon={<FileText className="h-5 w-5" />}
+        icon={<FileText className="h-6 w-6" />}
         className="animate-card"
       >
-        <div className="space-y-7">
+        <div className="space-y-8">
           <section>
             <h3 className="text-lg font-semibold text-theme-text">{t('project.overview')}</h3>
-            <p className="mt-2 max-w-3xl text-sm leading-relaxed text-theme-text-secondary">
+            <p className="mt-3 max-w-3xl text-sm leading-relaxed text-theme-text-secondary">
               {t('project.titanic.overviewText')}
             </p>
           </section>
 
-          <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label={t('project.overview')}>
+          <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4" aria-label={t('project.overview')}>
             <MetricCard
               label={t('common.dataset')}
               value={t('project.datasetLocal')}
-              icon={<Database className="h-4 w-4" />}
+              icon={<Database className="h-5 w-5" />}
               className="stat-card animate-card stagger-1"
             />
             <MetricCard
               label={t('project.task')}
               value={t('common.classification')}
-              icon={<Target className="h-4 w-4" />}
+              icon={<Target className="h-5 w-5" />}
               className="stat-card animate-card stagger-2"
             />
             <MetricCard
               label={t('project.format')}
               value={t('common.onnx')}
-              icon={<Layers3 className="h-4 w-4" />}
+              icon={<Layers3 className="h-5 w-5" />}
               className="stat-card animate-card stagger-3"
             />
             <MetricCard
               label={t('dashboard.inference')}
               value={t('project.inferenceLocal')}
-              icon={<ShieldCheck className="h-4 w-4" />}
+              icon={<ShieldCheck className="h-5 w-5" />}
               className="stat-card animate-card stagger-4"
             />
           </section>
 
-          <section className="border-t border-theme-border pt-5">
+          <section className="border-t border-theme-border pt-6">
             <h3 className="text-lg font-semibold text-theme-text">{t('project.method')}</h3>
-            <div className="mt-4 grid gap-3 md:grid-cols-2">
+            <div className="mt-5 grid gap-4 md:grid-cols-2">
               {methodology.map((step, index) => (
                 <div
                   key={step.label}
-                  className="animate-card rounded-xl border border-theme-border bg-theme-bg-secondary/50 p-4"
+                  className="animate-card rounded-2xl border border-theme-border bg-theme-bg-secondary/40 p-5"
                   style={{ animationDelay: `${index * 0.06}s` }}
                 >
-                  <p className="text-xs font-semibold uppercase tracking-wider text-theme-accent">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-theme-accent">
                     {t(step.label)}
                   </p>
-                  <p className="mt-2 text-sm leading-relaxed text-theme-text-secondary">
+                  <p className="mt-3 text-sm leading-relaxed text-theme-text-secondary">
                     {t(step.text)}
                   </p>
                 </div>
@@ -225,18 +225,18 @@ export function TitanicProject() {
             </div>
           </section>
 
-          <section className="border-t border-theme-border pt-5">
+          <section className="border-t border-theme-border pt-6">
             <h3 className="text-lg font-semibold text-theme-text">{t('project.limits')}</h3>
-            <ul className="mt-3 list-inside list-disc space-y-2 text-sm leading-relaxed text-theme-text-secondary">
+            <ul className="mt-4 list-inside list-disc space-y-3 text-sm leading-relaxed text-theme-text-secondary">
               {limitations.map((key) => (
                 <li key={key}>{t(key)}</li>
               ))}
             </ul>
           </section>
 
-          <section className="border-t border-theme-border pt-5">
+          <section className="border-t border-theme-border pt-6">
             <h3 className="text-lg font-semibold text-theme-text">{t('project.references')}</h3>
-            <ul className="mt-3 space-y-2 text-sm text-theme-text-secondary">
+            <ul className="mt-4 space-y-3 text-sm text-theme-text-secondary">
               {references.map((reference) => (
                 <li key={reference.label}>
                   <a

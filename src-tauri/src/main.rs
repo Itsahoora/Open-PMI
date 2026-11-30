@@ -26,6 +26,8 @@ struct AppState {
     training_dir: PathBuf,
     /// Bundled (or development) CSV training datasets.
     data_dir: PathBuf,
+    /// Whether a Python executable was discovered at startup.
+    python_available: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -93,6 +95,13 @@ fn list_model_catalog(state: tauri::State<'_, AppState>) -> Result<Vec<ModelCata
         .read()
         .map_err(|error| error.to_string())?;
     Ok(engine.list_catalog())
+}
+
+/// Reports whether a Python executable was discovered at application startup.
+/// Used by the frontend to show a clear training prerequisite status.
+#[tauri::command]
+fn check_python_available(state: tauri::State<'_, AppState>) -> Result<bool, String> {
+    Ok(state.python_available)
 }
 
 #[tauri::command]
@@ -292,7 +301,7 @@ fn run_python_script(script: &Path, data_dir: &Path, output_dir: &Path) -> io::R
         io::Error::new(
             error.kind(),
             format!(
-                "{error}. Install Python 3.10+ with scikit-learn, pandas, numpy, joblib, skl2onnx and onnx from python/requirements.txt, or set MINILAB_PYTHON to a Python executable. Checked: {checked}"
+                "{error}. Python 3.10+ with scikit-learn, pandas, numpy, joblib, skl2onnx and onnx is required for training. Install Python from python.org, install dependencies with `pip install -r python/requirements.txt`, or set MINILAB_PYTHON to a Python executable. Checked: {checked}"
             ),
         )
     })
@@ -486,11 +495,25 @@ pub fn run() {
                 std::env::set_var("ORT_DYLIB_PATH", &bundled_library);
             }
 
+            // Probe for a Python executable at startup so the frontend can show
+            // a clear prerequisite status instead of an opaque training failure.
+            let python_available = !python_commands().is_empty()
+                && python_commands()
+                    .iter()
+                    .any(|command| {
+                        Command::new(&command.executable)
+                            .arg("--version")
+                            .output()
+                            .map(|output| output.status.success())
+                            .unwrap_or(false)
+                    });
+
             app.manage(AppState {
                 inference_engine: Arc::new(RwLock::new(InferenceEngine::new(models_dir.clone()))),
                 models_dir,
                 training_dir,
                 data_dir,
+                python_available,
             });
             Ok(())
         })
@@ -500,7 +523,8 @@ pub fn run() {
             get_model_info,
             list_available_models,
             list_model_catalog,
-            run_training
+            run_training,
+            check_python_available
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tauri application");

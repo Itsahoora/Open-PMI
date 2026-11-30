@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { useI18n } from '../../i18n';
+import { useI18n, type TranslationKey } from '../../i18n';
 import type { ModelCatalogEntry, ProjectType } from '../../types';
 
 interface MetricBarsChartProps {
@@ -33,7 +33,8 @@ function isFiniteNumber(value: unknown): value is number {
 
 function getMetricValue(metrics: ModelCatalogEntry['metrics'], key: string): number | null {
   if (!metrics) return null;
-  return isFiniteNumber(metrics[key as keyof typeof metrics]) ? metrics[key as keyof typeof metrics] : null;
+  const val = metrics[key as keyof typeof metrics];
+  return typeof val === 'number' && Number.isFinite(val) ? val : null;
 }
 
 export function MetricBarsChart({ models, className }: MetricBarsChartProps) {
@@ -65,19 +66,19 @@ export function MetricBarsChart({ models, className }: MetricBarsChartProps) {
               className="animate-card"
               style={{ animationDelay: `${metricIndex * 0.04}s` }}
             >
-              <p className="mb-3 text-sm font-semibold text-theme-text">{t(metric.label)}</p>
+              <p className="mb-3 text-sm font-semibold text-theme-text">{t(metric.label as TranslationKey)}</p>
               <div className="space-y-3">
                 {readyModels.map((model) => {
                   const value = getMetricValue(model.metrics, metric.key);
                   const valid = value !== null;
                   const width = valid ? Math.max(0, Math.min(100, (value as number) * 100)) : 0;
-                  const label = `${t(projectNames[model.project_type])} — ${t(metric.label)}: ${valid ? formatPercent(value as number) : '—'}`;
+                  const label = `${t(projectNames[model.project_type] as TranslationKey)} — ${t(metric.label as TranslationKey)}: ${valid ? formatPercent(value as number) : '—'}`;
                   return (
                     <div
                       key={`${metric.key}-${model.project_type}`}
                       className="grid gap-2 sm:grid-cols-[11rem_minmax(0,1fr)_5rem] sm:items-center"
                     >
-                      <p className="text-xs text-theme-text-secondary">{t(projectNames[model.project_type])}</p>
+                      <p className="text-xs text-theme-text-secondary">{t(projectNames[model.project_type] as TranslationKey)}</p>
                       <div
                         role="img"
                         aria-label={label}

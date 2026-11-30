@@ -11,7 +11,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
-import { useI18n } from '../../i18n';
+import { useI18n, type TranslationKey } from '../../i18n';
 import type { ModelCatalogEntry, ProjectType } from '../../types';
 
 interface RadarChartProps {
@@ -65,7 +65,7 @@ export function RadarChartComponent({ models, className }: RadarChartProps) {
   }
 
   const radarData = metricConfig.map((metric) => {
-    const entry: Record<string, string | number> = { metric: t(metric.label) };
+    const entry: Record<string, string | number> = { metric: t(metric.label as TranslationKey) };
     for (const model of readyModels) {
       const value = getMetricValue(model.metrics, metric.key);
       entry[model.project_type] = typeof value === 'number' ? value * 100 : 0;
@@ -107,7 +107,7 @@ export function RadarChartComponent({ models, className }: RadarChartProps) {
                   boxShadow: 'var(--shadow-elevation-lg)',
                 }}
                 labelFormatter={(label) => t(label as any)}
-                formatter={(value: number | undefined) => [value !== undefined ? `${value.toFixed(1)}%` : '—', 'Score']}
+                formatter={(value: unknown) => [typeof value === 'number' ? `${value.toFixed(1)}%` : '—', 'Score']}
               />
               <Legend
                 wrapperStyle={{ paddingTop: '8px' }}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Cpu,
   ExternalLink,
@@ -11,6 +11,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { Badge, Panel } from '../components/ui';
+import { checkPythonAvailable } from '../utils/tauri';
 import { useI18n } from '../i18n';
 import { useTheme } from '../context/ThemeContext';
 import { cn } from '../utils/cn';
@@ -18,6 +19,21 @@ import { cn } from '../utils/cn';
 export function Settings() {
   const { t, locale, setLocale } = useI18n();
   const { theme, setTheme } = useTheme();
+  const [pythonAvailable, setPythonAvailable] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    checkPythonAvailable()
+      .then((available) => {
+        if (active) setPythonAvailable(available);
+      })
+      .catch(() => {
+        if (active) setPythonAvailable(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const languageOptions: Array<{ value: 'fa' | 'en'; labelKey: 'settings.languageFa' | 'settings.languageEn' }> = [
     { value: 'fa', labelKey: 'settings.languageFa' },
@@ -158,6 +174,20 @@ export function Settings() {
                   <p className="mt-1 text-xs text-theme-text-secondary">{t('settings.providerValue')}</p>
                 </div>
                 <Badge variant="neutral">CPU</Badge>
+              </div>
+            </div>
+            <div className="rounded-xl border border-theme-border bg-theme-bg-secondary/40 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-theme-text">{t('settings.python')}</p>
+                  <p className="mt-1 text-xs text-theme-text-secondary">{t('settings.pythonDesc')}</p>
+                </div>
+                <Badge
+                  variant={pythonAvailable === true ? 'success' : pythonAvailable === false ? 'danger' : 'neutral'}
+                  dot
+                >
+                  {pythonAvailable === true ? t('status.ready') : pythonAvailable === false ? t('status.missing') : t('status.idle')}
+                </Badge>
               </div>
             </div>
           </div>

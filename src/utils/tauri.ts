@@ -38,6 +38,10 @@ export async function runTraining(
   return invoke('run_training', { project });
 }
 
+export async function checkPythonAvailable(): Promise<boolean> {
+  return invoke('check_python_available');
+}
+
 /** Kept for compatibility; locale-aware formatting lives in src/i18n. */
 export function formatProbability(prob: number): string {
   return `${(prob * 100).toFixed(1)}%`;

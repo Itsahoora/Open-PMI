@@ -1,7 +1,7 @@
 import React from 'react';
 import { useLocation } from 'react-router-dom';
 import { cn } from '../../utils/cn';
-import { Menu, Moon, Sun, Languages, Radio, ChevronLeft } from 'lucide-react';
+import { Menu, Moon, Sun, Languages, ChevronLeft } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useI18n, type Locale, type TranslationKey } from '../../i18n';
 
@@ -29,15 +29,16 @@ export function Header({
   const pageLabel = routeLabels[location.pathname] ?? 'nav.dashboard';
   const nextThemeName = theme === 'retro' ? t('header.theme.fluent') : t('header.theme.retro');
   const nextLocale: Locale = locale === 'fa' ? 'en' : 'fa';
+  const isRtl = dir === 'rtl';
 
   return (
     <header
       className={cn(
-        'fixed inset-x-0 top-0 z-30 h-20 border-b border-theme-border bg-theme-bg/85 backdrop-blur-xl transition-[inset] duration-300',
-        sidebarCollapsed ? 'lg:start-16' : 'lg:start-64'
+        'fixed inset-x-0 top-0 z-30 h-20 border-b border-theme-border bg-theme-bg/90 backdrop-blur-xl transition-[inset] duration-300',
+        sidebarCollapsed ? (isRtl ? 'lg:end-16' : 'lg:start-16') : (isRtl ? 'lg:end-72' : 'lg:start-72')
       )}
     >
-      <div className="mx-auto flex h-full max-w-[1500px] items-center justify-between gap-4 px-4 sm:px-6 xl:px-8">
+      <div className="mx-auto flex h-full max-w-[1500px] items-center justify-between gap-4 px-5 sm:px-7 xl:px-9">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -49,7 +50,7 @@ export function Header({
           </button>
           <div className="hidden h-9 w-px bg-theme-border sm:block" />
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-theme-text-muted">
+            <div className="flex items-center gap-2 text-[10px] text-theme-text-muted">
               <span className="truncate">{t('app.name')}</span>
               <ChevronLeft className="rtl-forward h-3 w-3 shrink-0" aria-hidden="true" />
             </div>
@@ -60,15 +61,15 @@ export function Header({
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="hidden items-center gap-2 rounded-full border border-theme-border bg-theme-panel/80 px-3 py-1.5 text-xs font-medium text-theme-text-secondary md:inline-flex">
-            <Radio className="h-3.5 w-3.5 text-theme-success" aria-hidden="true" />
+          <span className="hidden items-center gap-2 rounded-full border border-theme-border bg-theme-panel/90 px-3 py-1.5 text-xs font-medium text-theme-text-secondary md:inline-flex">
+            <span className="h-3 w-3 rounded-full bg-theme-success" aria-hidden="true" />
             {t('common.localOnly')}
           </span>
 
           <button
             type="button"
             onClick={() => setLocale(nextLocale)}
-            className="inline-flex h-10 items-center gap-2 rounded-xl border border-theme-border bg-theme-panel/80 px-3 text-xs font-semibold text-theme-text-secondary transition-colors hover:border-theme-accent hover:text-theme-accent"
+            className="inline-flex h-10 items-center gap-2 rounded-xl border border-theme-border bg-theme-panel/90 px-3 text-xs font-semibold text-theme-text-secondary transition-colors hover:border-theme-accent hover:text-theme-accent"
             aria-label={t('header.switchLanguage')}
             title={t('header.switchLanguage')}
           >
@@ -84,7 +85,7 @@ export function Header({
           <button
             type="button"
             onClick={toggleTheme}
-            className="inline-flex h-10 items-center gap-2 rounded-xl border border-theme-border bg-theme-panel/80 px-3 text-xs font-semibold text-theme-text-secondary transition-colors hover:border-theme-accent hover:text-theme-accent"
+            className="inline-flex h-10 items-center gap-2 rounded-xl border border-theme-border bg-theme-panel/90 px-3 text-xs font-semibold text-theme-text-secondary transition-colors hover:border-theme-accent hover:text-theme-accent"
             aria-label={t('header.switchTheme', { theme: nextThemeName })}
             title={t('header.switchTheme', { theme: nextThemeName })}
           >

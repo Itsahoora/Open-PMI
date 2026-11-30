@@ -80,19 +80,19 @@ export function Projects() {
     entry?.dataset_info ? formatInteger(entry.dataset_info[key]) : '—';
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-8">
       <header className="animate-card">
-        <div className="flex items-center gap-2 mb-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-theme-accent-dim text-theme-accent">
-            <Zap className="h-4 w-4" aria-hidden="true" />
+        <div className="flex items-center gap-3 mb-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-theme-accent-dim text-theme-accent shadow-glow">
+            <Zap className="h-5 w-5" aria-hidden="true" />
           </span>
           <p className="section-kicker">{t('projects.kicker')}</p>
         </div>
-        <h2 className="text-3xl font-bold text-theme-text sm:text-4xl">{t('projects.title')}</h2>
-        <p className="mt-2 text-sm text-theme-text-secondary">{t('projects.subtitle')}</p>
+        <h2 className="text-3xl font-bold text-theme-text sm:text-5xl tracking-tight">{t('projects.title')}</h2>
+        <p className="mt-3 text-sm text-theme-text-secondary">{t('projects.subtitle')}</p>
       </header>
 
-      <section className="grid gap-5 lg:grid-cols-2">
+      <section className="grid gap-6 lg:grid-cols-2">
         {projectCards.map((project, index) => {
           const Icon = project.icon;
           const entry = byType(project.type);
@@ -103,24 +103,24 @@ export function Projects() {
               className="instrument group animate-card"
               style={{ animationDelay: `${index * 0.08}s` }}
             >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl" style={{ backgroundColor: `${project.color}1A` }}>
-                    <Icon className={`h-5 w-5 ${project.iconClass}`} aria-hidden="true" />
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl" style={{ backgroundColor: `${project.color}12` }}>
+                    <Icon className={`h-6 w-6 ${project.iconClass}`} aria-hidden="true" />
                   </span>
                   <div>
-                    <h3 className="text-lg font-semibold text-theme-text">{t(project.name)}</h3>
-                    <p className="mt-1 text-xs text-theme-text-secondary">{t(project.short)}</p>
+                    <h3 className="text-xl font-semibold text-theme-text">{t(project.name)}</h3>
+                    <p className="mt-2 text-xs text-theme-text-secondary">{t(project.short)}</p>
                   </div>
                 </div>
                 <ChevronLeft className="rtl-forward h-5 w-5 text-theme-text-muted transition-transform group-hover:-translate-x-1" aria-hidden="true" />
               </div>
 
-              <p className="mt-4 text-sm leading-relaxed text-theme-text-secondary">
+              <p className="mt-5 text-sm leading-relaxed text-theme-text-secondary">
                 {t(project.description)}
               </p>
 
-              <div className="mt-4 flex flex-wrap gap-2">
+              <div className="mt-6 flex flex-wrap gap-3">
                 {project.tags.map((tag) => (
                   <Badge key={tag} variant="neutral">
                     {t(tag)}
@@ -128,43 +128,43 @@ export function Projects() {
                 ))}
               </div>
 
-              <div className="my-5 grid grid-cols-2 gap-3 text-sm">
-                <div className="rounded-xl border border-theme-border bg-theme-bg-secondary/50 p-3">
-                  <p className="flex items-center gap-2 text-xs text-theme-text-muted">
+              <div className="my-6 grid grid-cols-2 gap-4 text-sm">
+                <div className="rounded-2xl border border-theme-border bg-theme-bg-secondary/40 p-4">
+                  <p className="flex items-center gap-2.5 text-xs text-theme-text-muted">
                     <Database className="h-3.5 w-3.5" aria-hidden="true" />
                     {t('common.samples')}
                   </p>
-                  <p className="mt-1 font-mono text-lg font-semibold text-theme-text" dir="ltr">
+                  <p className="mt-2 font-mono text-lg font-semibold text-theme-text" dir="ltr">
                     {_Metric(entry, 'samples')}
                   </p>
                 </div>
-                <div className="rounded-xl border border-theme-border bg-theme-bg-secondary/50 p-3">
-                  <p className="flex items-center gap-2 text-xs text-theme-text-muted">
+                <div className="rounded-2xl border border-theme-border bg-theme-bg-secondary/40 p-4">
+                  <p className="flex items-center gap-2.5 text-xs text-theme-text-muted">
                     <Layers3 className="h-3.5 w-3.5" aria-hidden="true" />
                     {t('common.features')}
                   </p>
-                  <p className="mt-1 font-mono text-lg font-semibold text-theme-text" dir="ltr">
+                  <p className="mt-2 font-mono text-lg font-semibold text-theme-text" dir="ltr">
                     {_Metric(entry, 'features')}
                   </p>
                 </div>
               </div>
 
-              <dl className="space-y-2 border-t border-theme-border pt-4 text-xs">
+              <dl className="space-y-3 border-t border-theme-border pt-5 text-xs">
                 <div className="flex justify-between gap-4">
                   <dt className="text-theme-text-muted">{t('projects.dataset')}</dt>
-                  <dd className="text-end font-medium text-theme-text">{t(project.dataset)}</dd>
+                  <dd className="font-medium text-theme-text">{t(project.dataset)}</dd>
                 </div>
                 <div className="flex justify-between gap-4">
                   <dt className="text-theme-text-muted">{t('common.source')}</dt>
-                  <dd className="text-end text-theme-text-secondary">{t(project.source)}</dd>
+                  <dd className="text-theme-text-secondary">{t(project.source)}</dd>
                 </div>
                 <div className="flex justify-between gap-4">
                   <dt className="text-theme-text-muted">{t('common.target')}</dt>
-                  <dd className="text-end font-mono text-theme-text-secondary" dir="auto">{t(project.target)}</dd>
+                  <dd className="font-mono text-theme-text-secondary" dir="auto">{t(project.target)}</dd>
                 </div>
               </dl>
 
-              <div className="mt-4 flex items-center gap-2 text-xs text-theme-warning">
+              <div className="mt-5 flex items-center gap-2.5 text-xs text-theme-warning">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 {t(project.ethics)}
               </div>
@@ -176,7 +176,7 @@ export function Projects() {
       <Panel
         title={t('projects.compare')}
         subtitle={t('projects.compareSubtitle')}
-        icon={<Layers3 className="h-5 w-5" />}
+        icon={<Layers3 className="h-6 w-6" />}
         className="animate-card stagger-1"
       >
         <Table
@@ -224,7 +224,7 @@ export function Projects() {
       <Panel
         title={t('projects.architecture')}
         subtitle={t('projects.architectureText')}
-        icon={<ArrowLeft className="rtl-forward h-5 w-5" />}
+        icon={<ArrowLeft className="rtl-forward h-6 w-6" />}
         className="animate-card stagger-2"
       >
         <ol className="grid gap-3 md:grid-cols-3">
@@ -235,10 +235,10 @@ export function Projects() {
           ].map((item, index) => (
             <li
               key={item}
-              className="animate-card flex gap-3 rounded-xl border border-theme-border bg-theme-bg-secondary/50 p-4 text-sm text-theme-text-secondary"
+              className="animate-card flex gap-3 rounded-2xl border border-theme-border bg-theme-bg-secondary/40 p-5 text-sm text-theme-text-secondary"
               style={{ animationDelay: `${index * 0.06}s` }}
             >
-              <span className="font-mono text-xs font-semibold text-theme-accent">
+              <span className="flex shrink-0 h-8 w-8 items-center justify-center rounded-lg bg-theme-accent-dim font-mono text-[10px] font-semibold text-theme-accent">
                 {String(index + 1).padStart(2, '0')}
               </span>
               <span>{item}</span>

@@ -123,8 +123,8 @@ export function MetricComparisonChart({
                   boxShadow: 'var(--shadow-elevation-lg)',
                 }}
                 labelStyle={{ color: 'rgb(var(--theme-text))' }}
-                formatter={(value: number | undefined, name: string) => [
-                  value !== undefined ? `${value.toFixed(1)}%` : '—',
+                formatter={(value: unknown, name: unknown) => [
+                  typeof value === 'number' ? `${value.toFixed(1)}%` : '—',
                   typeof name === 'string' ? metricLabels[name] : metricLabels[metric]
                 ]}
                 labelFormatter={(name) => t(name as any)}

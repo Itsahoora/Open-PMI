@@ -94,7 +94,7 @@ export function Observatory() {
     [models]
   );
 
-  const comparisonRows = metricRows.map((metric) => {
+  const comparisonRows: Array<Record<string, React.ReactNode>> = metricRows.map((metric) => {
     const row: Record<string, React.ReactNode> = {
       metric: t(metric.label),
     };
@@ -255,8 +255,8 @@ export function Observatory() {
                   </tr>
                 </thead>
                 <tbody>
-                  {comparisonRows.map((row) => (
-                    <tr key={row.key} className="retro-theme:hover:bg-theme-accent-dim/50 fluent-theme:hover:bg-theme-bg-tertiary">
+                  {comparisonRows.map((row, rowIndex) => (
+                    <tr key={metricRows[rowIndex].key} className="retro-theme:hover:bg-theme-accent-dim/50 fluent-theme:hover:bg-theme-bg-tertiary">
                       <td className="border-b border-theme-border-light px-4 py-3 text-sm font-medium text-theme-text-secondary">
                         {row.metric}
                       </td>
@@ -284,7 +284,6 @@ export function Observatory() {
                   key={model.project_type}
                   model={model}
                   className="animate-card"
-                  style={{ animationDelay: `${index * 0.06}s` }}
                 />
               ))}
             </div>

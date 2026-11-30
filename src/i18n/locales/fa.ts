@@ -259,6 +259,8 @@ export const fa: Record<TranslationKey, string> = {
   'settings.themeFluent': 'Fluent Lab',
   'settings.themeFluentDesc': 'رابط تمیز الهامگرفته از ویندوز',
   'settings.themeNote': 'بهطور محلی ذخیره میشود. حساب یا سرویس شبکهای دخیل نیست.',
+  'settings.python': 'Python برای آموزش',
+  'settings.pythonDesc': 'Python 3.10+ به همراه scikit-learn برای اجرای خط لوله‌های آموزش لازم است.',
   'settings.runtime': 'زمان اجرای مدل',
   'settings.runtimeSubtitle': 'پیشبینیها چگونه محاسبه میشوند',
   'settings.engine': 'موتور استنتاج',

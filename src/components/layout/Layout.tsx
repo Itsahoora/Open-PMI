@@ -15,6 +15,8 @@ export function Layout() {
     setMobileMenuOpen(false);
   }, [location.pathname]);
 
+  const isRtl = document.documentElement.dir === 'rtl';
+
   return (
     <div className="min-h-screen bg-theme-bg/60">
       <a
@@ -39,7 +41,7 @@ export function Layout() {
             onClick={() => setMobileMenuOpen(false)}
             aria-label={t('header.closeMenu')}
           />
-          <div className="lg:hidden">
+          <div className="lg:hidden fixed top-20 h-[calc(100vh-80px)] w-full overflow-y-auto border border-theme-border bg-theme-panel/95 backdrop-blur-xl shadow-elevation-lg z-50">
             <Sidebar collapsed={false} onToggle={() => setMobileMenuOpen(false)} />
           </div>
         </>
@@ -53,12 +55,12 @@ export function Layout() {
       <main
         className={cn(
           'min-h-screen pt-20 transition-[margin] duration-300 ease-out',
-          sidebarCollapsed ? 'lg:ms-16' : 'lg:ms-64'
+          sidebarCollapsed ? (isRtl ? 'lg:me-16' : 'lg:ms-16') : (isRtl ? 'lg:me-64' : 'lg:ms-64')
         )}
         id="main-content"
         role="main"
       >
-        <div className="mx-auto max-w-[1500px] p-4 sm:p-6 xl:p-8">
+        <div className="mx-auto max-w-[1500px] p-5 sm:p-7 xl:p-9">
           <div key={location.pathname} className="animate-page">
             <Outlet />
           </div>

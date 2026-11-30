@@ -258,6 +258,8 @@ export const en = {
   'settings.themeFluent': 'Fluent Lab',
   'settings.themeFluentDesc': 'Clean Windows-inspired interface',
   'settings.themeNote': 'Saved locally. No account or network service is involved.',
+  'settings.python': 'Python for training',
+  'settings.pythonDesc': 'Python 3.10+ with scikit-learn is required to run training pipelines.',
   'settings.runtime': 'Model runtime',
   'settings.runtimeSubtitle': 'How predictions are computed',
   'settings.engine': 'Inference engine',
