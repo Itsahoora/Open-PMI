@@ -14,6 +14,11 @@ const projectColors: Record<ProjectType, string> = {
   diabetes: '#FFB547',
 };
 
+const projectNames: Record<ProjectType, string> = {
+  titanic: 'project.titanic.name',
+  diabetes: 'project.diabetes.name',
+};
+
 export function ConfusionMatrixChart({ model, className }: ConfusionMatrixChartProps) {
   const { t, formatInteger, dir } = useI18n();
   const isRtl = dir === 'rtl';
@@ -38,7 +43,7 @@ export function ConfusionMatrixChart({ model, className }: ConfusionMatrixChartP
   const maxCell = Math.max(...matrix.flat());
 
   return (
-    <div className={className} role="img" aria-label={`${t(projectNames[model.project_type] as any)} confusion matrix`}>
+    <div className={className} role="img" aria-label={`${t(projectNames[model.project_type] as any)} ${t('metric.confusionMatrix')}`}>
       <div className="panel p-5">
         <h4 className="mb-4 text-sm font-semibold text-theme-text">{t(projectNames[model.project_type] as any)}</h4>
         <div className="overflow-x-auto">
@@ -62,7 +67,7 @@ export function ConfusionMatrixChart({ model, className }: ConfusionMatrixChartP
                       className="p-4 font-mono text-lg font-semibold text-theme-text transition-all duration-300"
                       style={{
                         background: `rgb(var(--theme-accent) / ${0.06 + Math.min(cell / (maxCell || 1), 1) / 4})`,
-                        borderLeft: cellIndex === 0 ? `2px solid ${color}` : 'none',
+                        borderInlineStart: cellIndex === 0 ? `2px solid ${color}` : 'none',
                       }}
                     >
                       {formatInteger(cell)}
@@ -76,15 +81,10 @@ export function ConfusionMatrixChart({ model, className }: ConfusionMatrixChartP
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-theme-text-muted">
           <div className="flex items-center justify-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded" style={{ background: `rgb(var(--theme-accent) / 0.1)` }} />
-            <span>{t('observatory.scaleNote') || 'Darker = higher count'}</span>
+            <span>{t('observatory.scaleNote')}</span>
           </div>
         </div>
       </div>
     </div>
   );
 }
-
-const projectNames: Record<ProjectType, string> = {
-  titanic: 'project.titanic.name',
-  diabetes: 'project.diabetes.name',
-};

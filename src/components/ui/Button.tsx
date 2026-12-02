@@ -2,7 +2,7 @@ import React from 'react';
 import { cn } from '../../utils/cn';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'signal';
   size?: 'sm' | 'md' | 'lg';
   loading?: boolean;
   /** Logical aliases: rendered at the inline start / end. */
@@ -37,6 +37,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       secondary: 'btn-secondary',
       ghost: 'btn-ghost',
       danger: 'btn-danger',
+      signal: 'btn-signal',
     };
     const sizeClasses = { sm: 'btn-sm', md: '', lg: 'btn-lg' };
 

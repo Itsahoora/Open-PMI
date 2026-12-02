@@ -1,5 +1,6 @@
 import React from 'react';
 import { cn } from '../../utils/cn';
+import { useI18n } from '../../i18n';
 
 interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -13,11 +14,12 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   ({ className, label, error, helperText, startIcon, endIcon, leftIcon, rightIcon, id, ...props }, ref) => {
+    const { dir } = useI18n();
+    const isRtl = dir === 'rtl';
     const generatedId = React.useId();
     const inputId = id ?? generatedId;
     const leading = startIcon ?? leftIcon;
     const trailing = endIcon ?? rightIcon;
-    const isRtl = document.documentElement.dir === 'rtl';
 
     const leadingPos = isRtl ? 'end-0 pe-3' : 'start-0 ps-3';
     const leadingPad = isRtl ? 'pe-10' : 'ps-10';

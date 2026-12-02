@@ -13,22 +13,23 @@ interface NumberInputProps extends Omit<React.InputHTMLAttributes<HTMLInputEleme
 }
 
 export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
-  ({ className, label, error, helperText, min, max, step = 1, unit, id, ...props }, ref) => {
-    const { t } = useI18n();
+  ({ className, label, error, helperText, min, max, step = 1, unit, id, value: controlledValue, defaultValue, ...props }, ref) => {
+    const { t, dir } = useI18n();
+    const isRtl = dir === 'rtl';
     const generatedId = React.useId();
     const inputId = id ?? generatedId;
-    const [value, setValue] = React.useState<string>(
-      String(props.value ?? props.defaultValue ?? '')
+    const isControlled = controlledValue !== undefined;
+    const [uncontrolledValue, setUncontrolledValue] = React.useState<string>(
+      String(defaultValue ?? '')
     );
+    const value = isControlled ? String(controlledValue) : uncontrolledValue;
 
     React.useEffect(() => {
-      if (props.value !== undefined) setValue(String(props.value));
-    }, [props.value]);
-
-    const isRtl = document.documentElement.dir === 'rtl';
+      if (isControlled) setUncontrolledValue(String(controlledValue));
+    }, [controlledValue, isControlled]);
 
     const commit = (next: string) => {
-      setValue(next);
+      if (!isControlled) setUncontrolledValue(next);
       props.onChange?.({
         target: { name: props.name, value: next },
       } as React.ChangeEvent<HTMLInputElement>);
@@ -96,7 +97,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
             min={min}
             max={max}
             step={step}
-            className={cn(`input ${inputPad} text-center`, error && 'input-error', className)}
+            className={cn(`input ${inputPad}`, error && 'input-error', className)}
             aria-invalid={error ? 'true' : undefined}
             aria-describedby={
               error ? `${inputId}-error` : helperText ? `${inputId}-helper` : undefined

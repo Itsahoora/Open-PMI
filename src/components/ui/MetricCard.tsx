@@ -26,7 +26,7 @@ export function MetricCard({
   };
 
   return (
-    <div className={cn('metric-card', className)}>
+    <div className={cn('metric-card stat-card', className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="metric-label">{label}</p>
@@ -35,7 +35,7 @@ export function MetricCard({
           </p>
         </div>
         {icon && (
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-theme-accent-dim text-theme-accent">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-theme-accent-dim text-theme-accent shadow-sm">
             {icon}
           </span>
         )}

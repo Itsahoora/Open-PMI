@@ -32,18 +32,18 @@ export function Panel({
         <div className="flex items-start gap-3">
           {icon && (
             <span
-              className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-lg bg-theme-accent-dim text-theme-accent"
+              className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-theme-accent-dim text-theme-accent shadow-sm"
               aria-hidden="true"
             >
               {icon}
             </span>
           )}
-          <div>
-            <h3 className="text-lg font-semibold text-theme-text">{title}</h3>
-            {subtitle && <p className="mt-1 text-sm text-theme-text-secondary">{subtitle}</p>}
+          <div className="min-w-0">
+            <h3 className="text-lg font-semibold text-theme-text truncate">{title}</h3>
+            {subtitle && <p className="mt-1 text-sm text-theme-text-secondary truncate">{subtitle}</p>}
           </div>
         </div>
-        {actions && <div className="flex-shrink-0">{actions}</div>}
+        {actions && <div className="flex-shrink-0 ms-4">{actions}</div>}
       </div>
       <div className="p-5">{children}</div>
     </section>

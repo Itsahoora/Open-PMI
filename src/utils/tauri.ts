@@ -47,14 +47,6 @@ export function formatProbability(prob: number): string {
   return `${(prob * 100).toFixed(1)}%`;
 }
 
-/** Kept for compatibility; forms now use localized labels. */
-export function getPredictionLabel(projectType: ProjectType, prediction: number): string {
-  if (projectType === 'titanic') {
-    return prediction === 1 ? 'Survived' : 'Did Not Survive';
-  }
-  return prediction === 1 ? 'Predicted class 1' : 'Predicted class 0';
-}
-
 export function getPredictionColor(
   projectType: ProjectType,
   prediction: number

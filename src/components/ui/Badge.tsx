@@ -35,7 +35,8 @@ export function Badge({ children, variant = 'neutral', className, dot }: BadgePr
             variant === 'warning' && 'bg-theme-warning',
             variant === 'danger' && 'bg-theme-danger',
             variant === 'info' && 'bg-theme-info',
-            variant === 'neutral' && 'bg-theme-text-muted'
+            variant === 'neutral' && 'bg-theme-text-muted',
+            variant === 'signal' && 'bg-theme-signal',
           )}
         />
       )}

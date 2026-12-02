@@ -1,5 +1,6 @@
 import React from 'react';
 import { cn } from '../../utils/cn';
+import { useI18n } from '../../i18n';
 
 interface SelectOption {
   value: string;
@@ -16,9 +17,10 @@ interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
 
 export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
   ({ className, label, error, helperText, options, placeholder, id, ...props }, ref) => {
+    const { dir } = useI18n();
+    const isRtl = dir === 'rtl';
     const generatedId = React.useId();
     const selectId = id ?? generatedId;
-    const isRtl = document.documentElement.dir === 'rtl';
 
     return (
       <div className="form-group">
@@ -32,7 +34,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
           id={selectId}
           className={cn(
             'select',
-            isRtl ? 'pe-3 ps-10' : 'ps-3 pe-10',
+            isRtl ? 'ps-10 pe-3' : 'ps-3 pe-10',
             error && 'input-error',
             className
           )}

@@ -24,11 +24,11 @@ interface MetricComparisonChartProps {
 }
 
 const metricLabels: Record<string, string> = {
-  accuracy: 'Accuracy',
-  precision: 'Precision',
-  recall: 'Recall',
-  f1_score: 'F1 Score',
-  roc_auc: 'ROC AUC',
+  accuracy: 'metric.accuracy',
+  precision: 'metric.precision',
+  recall: 'metric.recall',
+  f1_score: 'metric.f1Score',
+  roc_auc: 'metric.rocAuc',
 };
 
 const projectColors: Record<ProjectType, string> = {
@@ -37,8 +37,8 @@ const projectColors: Record<ProjectType, string> = {
 };
 
 const projectNames: Record<ProjectType, string> = {
-  titanic: 'Titanic',
-  diabetes: 'Diabetes',
+  titanic: 'project.titanic.name',
+  diabetes: 'project.diabetes.name',
 };
 
 function isFiniteNumber(value: unknown): value is number {
@@ -105,6 +105,7 @@ export function MetricComparisonChart({
                 axisLine={{ stroke: 'rgb(var(--theme-border))' }}
                 tickLine={{ stroke: 'rgb(var(--theme-border))' }}
                 orientation={isRtl ? 'top' : 'bottom'}
+                reversed={isRtl}
               />
               <YAxis
                 type="category"
@@ -125,7 +126,7 @@ export function MetricComparisonChart({
                 labelStyle={{ color: 'rgb(var(--theme-text))' }}
                 formatter={(value: unknown, name: unknown) => [
                   typeof value === 'number' ? `${value.toFixed(1)}%` : '—',
-                  typeof name === 'string' ? metricLabels[name] : metricLabels[metric]
+                  typeof name === 'string' ? metricLabels[name as string] : metricLabels[metric]
                 ]}
                 labelFormatter={(name) => t(name as any)}
               />
@@ -138,7 +139,7 @@ export function MetricComparisonChart({
               <Bar
                 dataKey="value"
                 name={t(metricLabels[metric] as any)}
-                radius={[0, 6, 6, 0]}
+                radius={isRtl ? [6, 0, 0, 6] : [0, 6, 6, 0]}
                 maxBarSize={36}
               >
                 {chartData.map((entry, index) => (

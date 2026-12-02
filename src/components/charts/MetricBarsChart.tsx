@@ -83,17 +83,19 @@ export function MetricBarsChart({ models, className }: MetricBarsChartProps) {
                         role="img"
                         aria-label={label}
                         className="chart-track"
+                        style={{ transformOrigin: isRtl ? 'right center' : 'left center' }}
                       >
                         <div
                           className="bar-fill"
                           style={{
                             width: `${width}%`,
                             background: `linear-gradient(90deg, ${projectColors[model.project_type]}, ${projectColors[model.project_type]}CC)`,
+                            transformOrigin: isRtl ? 'right center' : 'left center',
                           }}
                         />
                         <span className="sr-only">{label}</span>
                       </div>
-                      <p className="font-mono text-xs tabular-nums text-theme-text sm:text-end" dir="ltr">
+                      <p className="font-mono text-xs tabular-nums text-theme-text text-end" dir="ltr">
                         {valid ? formatPercent(value as number) : '—'}
                       </p>
                     </div>

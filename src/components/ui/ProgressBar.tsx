@@ -49,7 +49,7 @@ export function ProgressBar({
       <div className={cn('progress-bar', sizeClasses[size])}>
         <div
           className={cn('progress-fill', variantColors[variant])}
-          style={{ width: `${percentage}%`, marginLeft: isRtl ? 'auto' : undefined }}
+          style={{ width: `${percentage}%`, marginInlineStart: isRtl ? 'auto' : undefined }}
           role="progressbar"
           aria-valuenow={value}
           aria-valuemin={min}
