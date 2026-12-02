@@ -4,49 +4,53 @@
 
 /* ==========================================================================
    Design tokens — RGB channels so Tailwind alpha modifiers keep working.
-   Retro-futuristic ML laboratory palette.
+   Two distinct themes: Retro Lab (dark) & Fluent Lab (light).
    ========================================================================== */
+
+/* --- Retro Lab: Deep midnight workstation with phosphor accents --- */
 :root,
 .retro-theme {
-  /* Core surfaces — deep midnight navy workstation */
-  --theme-bg: 11 13 21;
-  --theme-bg-secondary: 17 22 34;
-  --theme-bg-tertiary: 22 28 44;
-  --theme-panel: 20 26 40;
-  --theme-panel-hover: 26 34 54;
-  --theme-border: 46 62 96;
-  --theme-border-light: 74 94 134;
+  /* Core surfaces — layered depth, not flat */
+  --theme-bg: 8 10 18;
+  --theme-bg-secondary: 14 18 30;
+  --theme-bg-tertiary: 19 24 38;
+  --theme-panel: 17 22 36;
+  --theme-panel-hover: 22 28 46;
+  --theme-border: 38 52 84;
+  --theme-border-light: 58 76 118;
 
-  /* Text — soft off-white */
-  --theme-text: 232 239 249;
-  --theme-text-secondary: 174 186 208;
-  --theme-text-muted: 122 136 164;
+  /* Text — high contrast, readable hierarchy */
+  --theme-text: 235 242 252;
+  --theme-text-secondary: 168 182 206;
+  --theme-text-muted: 108 124 156;
 
-  /* Accents — phosphor teal, warm amber, muted violet */
-  --theme-accent: 25 211 180;
-  --theme-accent-hover: 95 231 208;
-  --theme-warning: 255 181 71;
-  --theme-danger: 255 85 102;
-  --theme-info: 99 145 255;
-  --theme-success: 62 210 134;
-  --theme-signal: 200 112 255;
+  /* Accents — phosphor teal primary, amber warning, violet signal */
+  --theme-accent: 20 200 165;
+  --theme-accent-hover: 60 220 195;
+  --theme-accent-dim: 20 200 165;
+  --theme-warning: 255 170 50;
+  --theme-danger: 255 75 95;
+  --theme-info: 80 140 255;
+  --theme-success: 50 200 125;
+  --theme-signal: 190 100 255;
 
-  /* Radii — moderate squircle, not extreme pills */
-  --radius-panel: 14px;
+  /* Radii — moderate squircle, consistent but not uniform */
+  --radius-panel: 16px;
   --radius-control: 10px;
   --radius-small: 6px;
-  --radius-squircle: 20px;
+  --radius-squircle: 22px;
 
-  /* Shadows */
-  --shadow-elevation: 0 10px 30px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.3);
-  --shadow-elevation-lg: 0 24px 60px rgba(0, 0, 0, 0.52), 0 8px 18px rgba(0, 0, 0, 0.32);
-  --shadow-inner: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --shadow-glow: 0 0 40px rgba(25, 211, 180, 0.16);
+  /* Shadows — layered elevation with glow */
+  --shadow-elevation: 0 8px 28px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --shadow-elevation-lg: 0 20px 52px rgba(0, 0, 0, 0.55), 0 6px 16px rgba(0, 0, 0, 0.35);
+  --shadow-inner: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-glow: 0 0 48px rgba(20, 200, 165, 0.18);
+  --shadow-glow-strong: 0 0 80px rgba(20, 200, 165, 0.25);
 
-  /* Surfaces */
-  --surface-grid: rgba(25, 211, 180, 0.035);
-  --surface-glow: rgba(25, 211, 180, 0.08);
-  --surface-scanlines: rgba(0, 0, 0, 0.07);
+  /* Surfaces — subtle texture */
+  --surface-grid: rgba(20, 200, 165, 0.04);
+  --surface-glow: rgba(20, 200, 165, 0.06);
+  --surface-scanlines: rgba(0, 0, 0, 0.08);
 
   /* Spacing scale */
   --space-1: 4px;
@@ -59,61 +63,64 @@
   --space-10: 40px;
   --space-12: 48px;
 
-  /* Transitions */
-  --transition-fast: 120ms cubic-bezier(0.16, 1, 0.3, 1);
-  --transition-base: 220ms cubic-bezier(0.16, 1, 0.3, 1);
-  --transition-slow: 400ms cubic-bezier(0.16, 1, 0.3, 1);
+  /* Transitions — snappy but not jarring */
+  --transition-fast: 100ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --transition-base: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --transition-slow: 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
 
   /* Retro laboratory elements */
-  --panel-line: rgba(25, 211, 180, 0.15);
-  --indicator-active: rgba(25, 211, 180, 0.9);
-  --indicator-idle: rgba(25, 211, 180, 0.25);
-  --corner-bracket: rgba(25, 211, 180, 0.35);
-  --dial-bg: rgba(17 22 34 / 0.6);
-  --dial-ring: rgba(25, 211, 180, 0.2);
-  --dial-needle: rgba(255, 181, 71, 0.9);
-  --tech-text: rgba(25, 211, 180, 0.9);
+  --panel-line: rgba(20, 200, 165, 0.12);
+  --indicator-active: rgba(20, 200, 165, 0.95);
+  --indicator-idle: rgba(20, 200, 165, 0.3);
+  --corner-bracket: rgba(20, 200, 165, 0.4);
+  --dial-bg: rgba(14 18 30 / 0.7);
+  --dial-ring: rgba(20, 200, 165, 0.18);
+  --dial-needle: rgba(255, 170, 50, 0.95);
+  --tech-text: rgba(20, 200, 165, 0.95);
 }
 
+/* --- Fluent Lab: Warm paper-white workstation with ink-blue accents --- */
 .fluent-theme {
-  /* Core surfaces — clean light workstation */
-  --theme-bg: 245 248 252;
+  /* Core surfaces — warm off-white, subtle depth */
+  --theme-bg: 248 249 251;
   --theme-bg-secondary: 255 255 255;
-  --theme-bg-tertiary: 238 243 250;
+  --theme-bg-tertiary: 241 244 249;
   --theme-panel: 255 255 255;
-  --theme-panel-hover: 250 252 255;
-  --theme-border: 212 220 234;
-  --theme-border-light: 228 235 244;
+  --theme-panel-hover: 248 250 253;
+  --theme-border: 220 226 236;
+  --theme-border-light: 230 236 244;
 
-  /* Text */
-  --theme-text: 24 34 54;
-  --theme-text-secondary: 96 108 130;
-  --theme-text-muted: 144 156 174;
+  /* Text — warm dark, not pure black */
+  --theme-text: 28 36 52;
+  --theme-text-secondary: 82 94 114;
+  --theme-text-muted: 128 140 160;
 
-  /* Accents */
-  --theme-accent: 0 105 194;
-  --theme-accent-hover: 0 88 164;
-  --theme-warning: 176 92 0;
-  --theme-danger: 204 36 55;
-  --theme-info: 0 105 194;
-  --theme-success: 16 118 70;
-  --theme-signal: 118 61 186;
+  /* Accents — ink blue primary, ochre warning, emerald success */
+  --theme-accent: 15 78 165;
+  --theme-accent-hover: 12 64 140;
+  --theme-accent-dim: 15 78 165;
+  --theme-warning: 185 115 15;
+  --theme-danger: 195 45 55;
+  --theme-info: 15 78 165;
+  --theme-success: 12 110 70;
+  --theme-signal: 105 55 175;
 
-  /* Radii */
-  --radius-panel: 12px;
-  --radius-control: 8px;
+  /* Radii — slightly softer, approachable */
+  --radius-panel: 14px;
+  --radius-control: 9px;
   --radius-small: 5px;
-  --radius-squircle: 16px;
+  --radius-squircle: 18px;
 
-  /* Shadows */
-  --shadow-elevation: 0 4px 14px rgba(24, 44, 80, 0.08), 0 2px 6px rgba(24, 44, 80, 0.06);
-  --shadow-elevation-lg: 0 20px 48px rgba(24, 44, 80, 0.14), 0 6px 16px rgba(24, 44, 80, 0.08);
-  --shadow-inner: inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  --shadow-glow: 0 0 32px rgba(0, 105, 194, 0.1);
+  /* Shadows — subtle, paper-like */
+  --shadow-elevation: 0 3px 10px rgba(28, 36, 52, 0.06), 0 1px 4px rgba(28, 36, 52, 0.04);
+  --shadow-elevation-lg: 0 16px 40px rgba(28, 36, 52, 0.1), 0 4px 12px rgba(28, 36, 52, 0.06);
+  --shadow-inner: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --shadow-glow: 0 0 32px rgba(15, 78, 165, 0.1);
+  --shadow-glow-strong: 0 0 56px rgba(15, 78, 165, 0.14);
 
-  /* Surfaces */
-  --surface-grid: rgba(0, 105, 194, 0.025);
-  --surface-glow: rgba(0, 105, 194, 0.06);
+  /* Surfaces — clean, minimal */
+  --surface-grid: rgba(15, 78, 165, 0.02);
+  --surface-glow: rgba(15, 78, 165, 0.04);
   --surface-scanlines: transparent;
 
   /* Spacing scale */
@@ -127,20 +134,20 @@
   --space-10: 40px;
   --space-12: 48px;
 
-  /* Transitions */
-  --transition-fast: 120ms cubic-bezier(0.16, 1, 0.3, 1);
-  --transition-base: 220ms cubic-bezier(0.16, 1, 0.3, 1);
-  --transition-slow: 400ms cubic-bezier(0.16, 1, 0.3, 1);
+  /* Transitions — smooth, deliberate */
+  --transition-fast: 100ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --transition-base: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --transition-slow: 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  /* Retro laboratory elements */
-  --panel-line: rgba(0, 105, 194, 0.15);
-  --indicator-active: rgba(0, 105, 194, 0.9);
-  --indicator-idle: rgba(0, 105, 194, 0.25);
-  --corner-bracket: rgba(0, 105, 194, 0.35);
-  --dial-bg: rgba(255 255 255 / 0.6);
-  --dial-ring: rgba(0, 105, 194, 0.2);
-  --dial-needle: rgba(176, 92, 0, 0.9);
-  --tech-text: rgba(0, 105, 194, 0.9);
+  /* Fluent laboratory elements */
+  --panel-line: rgba(15, 78, 165, 0.1);
+  --indicator-active: rgba(15, 78, 165, 0.95);
+  --indicator-idle: rgba(15, 78, 165, 0.25);
+  --corner-bracket: rgba(15, 78, 165, 0.35);
+  --dial-bg: rgba(255 255 255 / 0.7);
+  --dial-ring: rgba(15, 78, 165, 0.15);
+  --dial-needle: rgba(185, 115, 15, 0.95);
+  --tech-text: rgba(15, 78, 165, 0.95);
 }
 
 @layer base {
@@ -277,7 +284,7 @@
   pointer-events: none;
   background:
     radial-gradient(ellipse at center, transparent 52%, rgba(0, 0, 0, 0.36) 100%),
-    linear-gradient(180deg, transparent 0%, rgba(25, 211, 180, 0.015) 50%, transparent 100%);
+    linear-gradient(180deg, transparent 0%, rgb(var(--theme-accent) / 0.015) 50%, transparent 100%);
 }
 
 /* Panel vignette for retro theme */
@@ -308,6 +315,14 @@
       158deg,
       rgb(var(--theme-panel) / 0.98) 0%,
       rgb(var(--theme-bg-secondary) / 0.94) 100%
+    );
+  }
+
+  .fluent-theme .panel {
+    background-image: linear-gradient(
+      180deg,
+      rgb(var(--theme-panel)) 0%,
+      rgb(var(--theme-bg-tertiary) / 0.6) 100%
     );
   }
 
@@ -617,11 +632,12 @@
   .nav-link:hover {
     background: rgb(var(--theme-accent) / 0.08);
     color: rgb(var(--theme-text));
-    transform: translateX(-3px);
+    transform: translateX(3px);
   }
 
+  /* LTR: sidebar on left, hover moves towards sidebar (left) */
   html[dir='ltr'] .nav-link:hover {
-    transform: translateX(3px);
+    transform: translateX(-3px);
   }
 
   .nav-link-active {
@@ -815,8 +831,8 @@
 
   .retro-grid {
     background-image:
-      linear-gradient(rgba(25, 211, 180, 0.04) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(25, 211, 180, 0.04) 1px, transparent 1px);
+      linear-gradient(rgb(var(--theme-accent) / 0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--theme-accent) / 0.04) 1px, transparent 1px);
     background-size: 44px 44px;
   }
 

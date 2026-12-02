@@ -15,7 +15,9 @@ export function Layout() {
     setMobileMenuOpen(false);
   }, [location.pathname]);
 
-  const isRtl = document.documentElement.dir === 'rtl';
+  // Sidebar is always at logical start (left in LTR, right in RTL).
+  // Main content needs margin on the logical start side.
+  const sidebarMargin = sidebarCollapsed ? 'lg:ms-16' : 'lg:ms-64';
 
   return (
     <div className="min-h-screen bg-theme-bg/60">
@@ -54,8 +56,8 @@ export function Layout() {
 
       <main
         className={cn(
-          'min-h-screen pt-20 transition-[margin] duration-300 ease-out',
-          sidebarCollapsed ? (isRtl ? 'lg:me-16' : 'lg:ms-16') : (isRtl ? 'lg:me-64' : 'lg:ms-64')
+          'min-h-screen pt-20 transition-[margin-inline-start] duration-300 ease-out',
+          sidebarMargin
         )}
         id="main-content"
         role="main"

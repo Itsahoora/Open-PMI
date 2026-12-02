@@ -29,13 +29,16 @@ export function Header({
   const pageLabel = routeLabels[location.pathname] ?? 'nav.dashboard';
   const nextThemeName = theme === 'retro' ? t('header.theme.fluent') : t('header.theme.retro');
   const nextLocale: Locale = locale === 'fa' ? 'en' : 'fa';
-  const isRtl = dir === 'rtl';
+
+  // Sidebar is always at logical start (left in LTR, right in RTL).
+  // Header should inset from logical start by sidebar width.
+  const sidebarWidth = sidebarCollapsed ? 'lg:start-16' : 'lg:start-72';
 
   return (
     <header
       className={cn(
-        'fixed inset-x-0 top-0 z-30 h-20 border-b border-theme-border bg-theme-bg/90 backdrop-blur-xl transition-[inset] duration-300',
-        sidebarCollapsed ? (isRtl ? 'lg:end-16' : 'lg:start-16') : (isRtl ? 'lg:end-72' : 'lg:start-72')
+        'fixed inset-x-0 top-0 z-30 h-20 border-b border-theme-border bg-theme-bg/90 backdrop-blur-xl transition-[inset-inline-start] duration-300',
+        sidebarWidth
       )}
     >
       <div className="mx-auto flex h-full max-w-[1500px] items-center justify-between gap-4 px-5 sm:px-7 xl:px-9">
