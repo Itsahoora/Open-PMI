@@ -18,6 +18,7 @@
 //! reject newer ones with a clear upgrade hint instead of guessing.
 
 use std::collections::BTreeMap;
+use std::path::{Component, Path};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -329,6 +330,9 @@ impl Manifest {
         if !semver_loose(&self.version) {
             bail!("manifest.version '{}' is not a valid version", self.version);
         }
+        if let Some(artifact) = &self.artifact {
+            validate_artifact_path(&artifact.path).context("manifest.artifact.path")?;
+        }
         if self.inputs.is_empty() {
             bail!("manifest.inputs must not be empty");
         }
@@ -424,6 +428,28 @@ impl Manifest {
     pub fn dataset_csv(&self) -> Option<&CsvRef> {
         self.dataset.as_ref()?.csv.as_ref()
     }
+}
+
+fn validate_artifact_path(value: &str) -> Result<()> {
+    let path = Path::new(value);
+    if value.trim().is_empty()
+        || value.contains('\\')
+        || value.contains(':')
+        || path.is_absolute()
+        || !path
+            .components()
+            .any(|component| matches!(component, Component::Normal(_)))
+        || value.split('/').any(|part| part.is_empty() || part == "..")
+        || path.components().any(|component| {
+            matches!(
+                component,
+                Component::RootDir | Component::Prefix(_) | Component::ParentDir
+            )
+        })
+    {
+        bail!("must be a relative path inside the model directory");
+    }
+    Ok(())
 }
 
 fn validate_slug(value: &str) -> Result<()> {
@@ -571,6 +597,39 @@ pub(crate) mod tests {
         let mut manifest = minimal_manifest();
         manifest.version = "one".into();
         assert!(manifest.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_artifact_paths_outside_model_directory() {
+        for path in [
+            "../outside.onnx",
+            "/tmp/model.onnx",
+            r"..\outside.onnx",
+            "C:/model.onnx",
+            ".",
+        ] {
+            let mut manifest = minimal_manifest();
+            manifest.artifact = Some(ArtifactRef {
+                path: path.into(),
+                sha256: None,
+                size_bytes: None,
+            });
+            assert!(
+                manifest.validate().is_err(),
+                "accepted unsafe artifact path: {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_relative_artifact_path() {
+        let mut manifest = minimal_manifest();
+        manifest.artifact = Some(ArtifactRef {
+            path: "models/model.onnx".into(),
+            sha256: None,
+            size_bytes: None,
+        });
+        manifest.validate().expect("safe relative artifact path");
     }
 
     #[test]

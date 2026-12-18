@@ -26,14 +26,11 @@ function copyOrt() {
   }
   const target = join(root, 'public', 'ort');
   ensureDirectory(target);
-  // Exactly the four files the runtime references: the WebGPU-capable
-  // JSEP build plus the plain WASM fallback.
-  const files = [
-    'ort-wasm-simd-threaded.jsep.mjs',
-    'ort-wasm-simd-threaded.jsep.wasm',
-    'ort-wasm-simd-threaded.mjs',
-    'ort-wasm-simd-threaded.wasm',
-  ].filter((file) => existsSync(join(source, file)));
+  // ORT loads different WASM variants dynamically depending on its selected
+  // execution provider. Include asyncify and future variants as well.
+  const files = readdirSync(source).filter(
+    (file) => /^ort-wasm.*\.(mjs|wasm)$/.test(file) && existsSync(join(source, file)),
+  );
   for (const file of files) {
     copyFileSync(join(source, file), join(target, file));
   }
