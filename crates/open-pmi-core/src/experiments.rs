@@ -53,6 +53,13 @@ pub enum LineageNode {
         #[serde(default)]
         meta: Json,
     },
+    Registration {
+        id: String,
+        label: String,
+        parents: Vec<String>,
+        #[serde(default)]
+        meta: Json,
+    },
 }
 
 impl LineageNode {
@@ -62,7 +69,8 @@ impl LineageNode {
             | LineageNode::Preprocessing { id, .. }
             | LineageNode::TrainingRun { id, .. }
             | LineageNode::Artifact { id, .. }
-            | LineageNode::Evaluation { id, .. } => id,
+            | LineageNode::Evaluation { id, .. }
+            | LineageNode::Registration { id, .. } => id,
         }
     }
 
@@ -72,7 +80,8 @@ impl LineageNode {
             | LineageNode::Preprocessing { label, .. }
             | LineageNode::TrainingRun { label, .. }
             | LineageNode::Artifact { label, .. }
-            | LineageNode::Evaluation { label, .. } => label,
+            | LineageNode::Evaluation { label, .. }
+            | LineageNode::Registration { label, .. } => label,
         }
     }
 
@@ -82,7 +91,8 @@ impl LineageNode {
             LineageNode::Preprocessing { parents, .. }
             | LineageNode::TrainingRun { parents, .. }
             | LineageNode::Artifact { parents, .. }
-            | LineageNode::Evaluation { parents, .. } => parents,
+            | LineageNode::Evaluation { parents, .. }
+            | LineageNode::Registration { parents, .. } => parents,
         }
     }
 }

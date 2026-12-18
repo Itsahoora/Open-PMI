@@ -161,6 +161,7 @@ self.addEventListener('message', (event) => {
 }
 
 export default defineConfig(({ mode }) => ({
+  base: '/Open-PMI/',
   plugins: [
     react(),
     pwaShellPlugin(),

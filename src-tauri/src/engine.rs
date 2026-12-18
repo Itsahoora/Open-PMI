@@ -118,19 +118,15 @@ impl Engine {
         }
 
         let environment = self.environment()?;
-        let session = SessionBuilder::new(environment)
-            .and_then(|builder| {
-                builder
-                    .with_optimization_level(GraphOptimizationLevel::Level1)
-                    .map_err(ort::Error::from)
-            })
-            .and_then(|builder| builder.with_intra_threads(1).map_err(ort::Error::from))
-            .and_then(|builder| {
-                builder
-                    .commit_from_file(&artifact)
-                    .with_context(|| format!("could not load {}", artifact.display()))
-            })
-            .map_err(|error: anyhow::Error| error)?;
+        let mut builder = SessionBuilder::new(environment)
+            .map_err(|error| anyhow::anyhow!("{error}"))?
+            .with_optimization_level(GraphOptimizationLevel::Level1)
+            .map_err(|error| anyhow::anyhow!("{error}"))?
+            .with_intra_threads(1)
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let session = builder
+            .commit_from_file(&artifact)
+            .with_context(|| format!("could not load {}", artifact.display()))?;
 
         let mut sessions = self
             .sessions

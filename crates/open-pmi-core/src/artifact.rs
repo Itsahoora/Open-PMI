@@ -13,6 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::manifest::{ArtifactFormat, Manifest};
@@ -107,7 +108,7 @@ pub fn safe_join(dir: &Path, relative: &str) -> Result<PathBuf> {
 }
 
 /// Outcome of a staged import.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImportReport {
     pub model_id: String,
     pub version: String,

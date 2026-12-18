@@ -41,7 +41,7 @@ fn main() {
             let dev_root = find_project_root();
             let app_data_dir = app.path().app_data_dir().ok();
 
-            let models_dir = prepare_models_dir(app_data_dir, &resource_dir, dev_root.as_deref());
+            let models_dir = prepare_models_dir(app_data_dir.clone(), &resource_dir, dev_root.as_deref());
             let training_dir = resolve_training_dir(&resource_dir, dev_root.as_deref());
             let data_dir = resolve_data_dir(&resource_dir, dev_root.as_deref());
             let experiments_path = experiments_path_for(app_data_dir.as_deref(), &models_dir);

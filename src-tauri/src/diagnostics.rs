@@ -65,7 +65,7 @@ pub fn build(state: &AppState, app_version: &str, app_identifier: &str) -> Diagn
                     .runtime_library
                     .read()
                     .ok()
-                    .flatten()
+                    .and_then(|guard| guard.clone())
                     .map(|path| path.display().to_string()),
             })
         }

@@ -4,8 +4,6 @@
 //! registry, training, experiment, diagnostics and dataset commands.
 //! Every command returns honest errors; nothing degrades silently.
 
-use std::sync::Arc;
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use tauri::State;
@@ -98,7 +96,7 @@ pub fn model_unload(
     state.engine.unload(&model_id).map_err(|error| error.to_string())?;
     state
         .registry_entry(&model_id)
-        .map(entry_with_status(&state.engine, &entry))
+        .map(|entry| entry_with_status(&state.engine, &entry))
         .ok_or_else(|| format!("no model registered as '{model_id}'"))
 }
 

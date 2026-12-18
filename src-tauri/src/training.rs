@@ -19,7 +19,7 @@ use std::time::Instant;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 use open_pmi_core::experiments::{
     generate_run_id, ExperimentRecord, ExperimentStatus, ExperimentStore, LineageNode,

@@ -32,7 +32,7 @@ pub struct AppState {
     /// Experiments JSONL file.
     pub experiments_path: PathBuf,
     /// The detected Python launcher, if any.
-    pub python_command: crate::python::PythonCommand,
+    pub python_command: Option<crate::python::PythonCommand>,
     /// Inference engine with lazy per-model sessions.
     pub engine: Arc<Engine>,
     /// Training job queue.
@@ -57,10 +57,11 @@ impl AppState {
 /// Reload every model directory entry (kept for full refreshes).
 pub fn reload_registry(app: &tauri::AppHandle) {
     let state = app.state::<AppState>();
-    let entries = open_pmi_core::scan_models_root(&state.models_dir, &state.models_dir_string());
+    let entries = open_pmi_core::scan_models_root(&state.models_dir, &state.models_dir_string())
+        .unwrap_or_default();
     if let Ok(mut registry) = state.registry.write() {
         *registry = entries;
-    }
+    };
 }
 
 /// Re-scan one model directory after training or import and swap the

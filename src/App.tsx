@@ -8,7 +8,7 @@
  */
 
 import React, { Suspense, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { I18nProvider } from './i18n';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './state/toasts';
@@ -84,10 +84,10 @@ export default function App() {
             <Snowfall />
             <RuntimeScope>
               <Suspense fallback={<div className="polar-canvas" />}>
-                <BrowserRouter>
+                <HashRouter>
                   <DesktopRedirect />
                   <AppRoutes />
-                </BrowserRouter>
+                </HashRouter>
               </Suspense>
             </RuntimeScope>
           </ToastProvider>
