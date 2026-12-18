@@ -1,7 +1,7 @@
 {
-  "name": "mini-ai-lab-mini",
+  "name": "open-pmi",
   "version": "0.1.0",
-  "description": "A local-first machine learning laboratory for educational purposes",
+  "description": "Open-PMI - a local-first desktop machine learning laboratory for educational purposes",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -50,5 +50,25 @@
   },
   "allowScripts": {
     "esbuild@0.28.2": true
-  }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Itsahoora/Open-PMI.git"
+  },
+  "homepage": "https://github.com/Itsahoora/Open-PMI",
+  "bugs": {
+    "url": "https://github.com/Itsahoora/Open-PMI/issues"
+  },
+  "keywords": [
+    "tauri",
+    "rust",
+    "react",
+    "onnx",
+    "machine-learning",
+    "desktop-app",
+    "scikit-learn",
+    "education",
+    "offline"
+  ]
 }

@@ -1,7 +1,7 @@
 import type { TranslationKey } from './en';
 
 export const fa: Record<TranslationKey, string> = {
-  'app.name': 'MiniAI Lab',
+  'app.name': 'Open-PMI',
   'app.tagline': 'ایستگاه کار یادگیری ماشین محلی',
   'app.version': 'نسخه {version}',
 
@@ -175,7 +175,7 @@ export const fa: Record<TranslationKey, string> = {
   'training.step4': 'جلسات استنتاج Rust از داده‌های قابل نوشتن برنامه بارگذاری مجدد می‌شوند.',
   'training.prereq': 'پیش‌نیاز',
   'training.prereqText':
-    'Python 3.10+ به همراه بسته‌های python/requirements.txt لازم است. اگر Python در PATH نیست، MINILAB_PYTHON را تنظیم کنید.',
+    'Python 3.10+ به همراه بسته‌های python/requirements.txt لازم است. اگر Python در PATH نیست، OPEN_PMI_PYTHON (یا MINILAB_PYTHON قدیمی) را تنظیم کنید.',
   'training.python': 'Python + scikit-learn',
   'training.onnx': 'صادرات ONNX معتبر',
   'training.available': 'خطوط لوله موجود',

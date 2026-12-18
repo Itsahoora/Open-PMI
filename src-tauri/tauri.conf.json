@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "MiniAI Lab Mini",
+  "productName": "Open-PMI",
   "version": "0.1.0",
   "identifier": "com.minilab.mini",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "MiniAI Lab Mini",
+        "title": "Open-PMI",
         "width": 1200,
         "height": 800,
         "minWidth": 900,

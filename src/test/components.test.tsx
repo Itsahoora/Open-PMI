@@ -41,7 +41,7 @@ describe('I18n System', () => {
       </I18nProvider>
     );
 
-    expect(screen.getByTestId('app-name').textContent).toBe('MiniAI Lab');
+    expect(screen.getByTestId('app-name').textContent).toBe('Open-PMI');
     expect(screen.getByTestId('locale').textContent).toBe('fa');
     expect(screen.getByTestId('dir').textContent).toBe('rtl');
   });

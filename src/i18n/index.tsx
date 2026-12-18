@@ -26,14 +26,15 @@ interface I18nContextValue {
   formatDate: (value: string) => string;
 }
 
-const STORAGE_KEY = 'mini-ai-lab-locale';
+const STORAGE_KEY = 'open-pmi-locale';
+const LEGACY_STORAGE_KEY = 'mini-ai-lab-locale';
 const dictionaries = { en, fa };
 
 const I18nContext = createContext<I18nContextValue | undefined>(undefined);
 
 function readStoredLocale(): Locale {
   if (typeof window === 'undefined') return 'fa';
-  const stored = window.localStorage.getItem(STORAGE_KEY);
+  const stored = window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_STORAGE_KEY);
   return stored === 'en' || stored === 'fa' ? stored : 'fa';
 }
 

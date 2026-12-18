@@ -287,7 +287,7 @@ export function Training() {
             className="animate-card stagger-2"
           >
             <p className="text-xs leading-relaxed text-theme-text-secondary" dir="auto">
-              MINILAB_PYTHON · python/requirements.txt
+              OPEN_PMI_PYTHON · python/requirements.txt
             </p>
           </Panel>
           <Panel

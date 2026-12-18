@@ -534,7 +534,7 @@ fn runtime_environment() -> Result<Environment> {
     }
     let environment = ort::init_from(library_path)
         .map_err(|error| anyhow::anyhow!("could not load ONNX Runtime library: {error}"))?
-        .with_name("mini-ai-lab-mini")
+        .with_name("open-pmi")
         .with_telemetry(false)
         .build()
         .context("could not initialize ONNX Runtime")?;

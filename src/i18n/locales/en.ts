@@ -1,5 +1,5 @@
 export const en = {
-  'app.name': 'MiniAI Lab Mini',
+  'app.name': 'Open-PMI',
   'app.tagline': 'Local ML Workstation',
   'app.version': 'v{version}',
 
@@ -173,7 +173,7 @@ export const en = {
   'training.step4': 'Reload the Rust inference sessions from writable app data.',
   'training.prereq': 'Prerequisite',
   'training.prereqText':
-    'Python 3.10+ with the packages in python/requirements.txt is required. Set MINILAB_PYTHON if Python is not on PATH.',
+    'Python 3.10+ with the packages in python/requirements.txt is required. Set OPEN_PMI_PYTHON (or legacy MINILAB_PYTHON) if Python is not on PATH.',
   'training.python': 'Python + scikit-learn',
   'training.onnx': 'Validated ONNX export',
   'training.available': 'Available pipelines',

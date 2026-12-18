@@ -1,0 +1,95 @@
+{
+  "model_name": "Titanic Survival Predictor",
+  "model_version": "1.0.0",
+  "feature_names": [
+    "Pclass",
+    "Age",
+    "SibSp",
+    "Parch",
+    "Fare",
+    "Sex_male",
+    "Embarked_Q",
+    "Embarked_S"
+  ],
+  "target_name": "Survived",
+  "metrics": {
+    "accuracy": 0.8044692737430168,
+    "precision": 0.7428571428571429,
+    "recall": 0.7536231884057971,
+    "f1_score": 0.7482014388489209,
+    "roc_auc": 0.8465085638998682,
+    "confusion_matrix": [
+      [
+        92,
+        18
+      ],
+      [
+        17,
+        52
+      ]
+    ]
+  },
+  "training_date": "2026-11-27T21:03:16.059981Z",
+  "dataset_info": {
+    "name": "Titanic - Machine Learning from Disaster",
+    "source": "Seaborn sample dataset (seaborn-data/titanic.csv), derived from the Kaggle Titanic training set",
+    "samples": 891,
+    "features": 8,
+    "target": "Survived (0 = did not survive, 1 = survived)",
+    "description": "891 passenger records with class, sex, age, family counts, fare and embarkation port. The held-out test split uses random_state=42."
+  },
+  "scaler": {
+    "mean": [
+      2.308988764044944,
+      29.55606741571192,
+      0.49297752808988765,
+      0.3904494382022472,
+      31.81982631094,
+      0.6446629213483146,
+      0.07724719101123595,
+      0.7275280898876404
+    ],
+    "scale": [
+      0.832977662600029,
+      13.016122445821354,
+      1.0599746178594318,
+      0.8375451154876439,
+      48.02534346447798,
+      0.4786153353027577,
+      0.2669832625692275,
+      0.4452313649239937
+    ]
+  },
+  "imputer": {
+    "columns": [
+      "Age",
+      "Fare"
+    ],
+    "medians": [
+      28.5,
+      14.4542
+    ]
+  },
+  "preprocessing": {
+    "raw_columns": [
+      "Pclass",
+      "Sex",
+      "Age",
+      "SibSp",
+      "Parch",
+      "Fare",
+      "Embarked"
+    ],
+    "embarked_fill": "S",
+    "encoding": "Sex_male is 1 for male, 0 otherwise; Embarked_Q and Embarked_S are one-hot indicators with C as the dropped baseline.",
+    "scaling": "StandardScaler over all model features, fit on the training split only"
+  },
+  "model_config": {
+    "algorithm": "RandomForestClassifier",
+    "n_estimators": 120,
+    "max_depth": 8,
+    "class_weight": "balanced",
+    "random_state": 42,
+    "test_size": 0.2
+  }
+}

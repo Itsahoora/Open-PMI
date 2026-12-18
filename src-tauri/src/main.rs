@@ -227,14 +227,19 @@ struct PythonCommand {
 
 fn python_commands() -> Vec<PythonCommand> {
     let mut commands = Vec::new();
-    if let Ok(configured) = std::env::var("MINILAB_PYTHON") {
-        let configured = configured.trim();
-        if !configured.is_empty() {
-            commands.push(PythonCommand {
-                executable: configured.to_string(),
-                prefix: Vec::new(),
-                description: format!("MINILAB_PYTHON={configured}"),
-            });
+    for (env_name, value) in [
+        ("OPEN_PMI_PYTHON", std::env::var("OPEN_PMI_PYTHON")),
+        ("MINILAB_PYTHON", std::env::var("MINILAB_PYTHON")),
+    ] {
+        if let Ok(configured) = value {
+            let configured = configured.trim();
+            if !configured.is_empty() {
+                commands.push(PythonCommand {
+                    executable: configured.to_string(),
+                    prefix: Vec::new(),
+                    description: format!("{env_name}={configured}"),
+                });
+            }
         }
     }
     commands.push(PythonCommand {
@@ -301,7 +306,7 @@ fn run_python_script(script: &Path, data_dir: &Path, output_dir: &Path) -> io::R
         io::Error::new(
             error.kind(),
             format!(
-                "{error}. Python 3.10+ with scikit-learn, pandas, numpy, joblib, skl2onnx and onnx is required for training. Install Python from python.org, install dependencies with `pip install -r python/requirements.txt`, or set MINILAB_PYTHON to a Python executable. Checked: {checked}"
+                "{error}. Python 3.10+ with scikit-learn, pandas, numpy, joblib, skl2onnx and onnx is required for training. Install Python from python.org, install dependencies with `pip install -r python/requirements.txt`, or set OPEN_PMI_PYTHON (or legacy MINILAB_PYTHON) to a Python executable. Checked: {checked}"
             ),
         )
     })

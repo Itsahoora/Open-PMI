@@ -1,22 +1,36 @@
 # Verification log
 
-This file records what was actually checked in the development workspace.
+This file records what was actually checked for Open-PMI.
 
-## Verified
+## Verified (this release-prep pass)
 
 ### Frontend
 
-```powershell
+```bash
 npm install
 npm run build
+npm run test
 ```
 
-`npm run build` completed successfully with TypeScript and Vite production output.
+- `npm install` completed.
+- `npm run build` completed successfully (TypeScript + Vite production build).
+- `npm run test` completed successfully (Vitest).
+
+### Rust backend
+
+```bash
+cd src-tauri
+cargo check
+```
+
+- `cargo check` completed successfully for the Tauri/Rust backend.
+
+## Previously verified in this workspace
 
 ### Python training
 
-```powershell
-python -m pip install -r python\requirements.txt
+```bash
+python -m pip install -r python/requirements.txt
 npm run train:all
 ```
 
@@ -38,28 +52,9 @@ Reported held-out metrics from the generated metadata:
 
 These values come from `metadata.json`, not from UI constants.
 
-### ONNX export
+### Rust inference tests (local ONNX)
 
-The Titanic ONNX graph reports:
-
-```text
-inputs:  float_input
-outputs: label, probabilities [batch, 2]
-```
-
-### Rust backend and local inference
-
-The Rust backend was checked and tested with the GNU Windows toolchain because this workspace has no MSVC `link.exe`:
-
-```powershell
-$env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER='C:\msys64\mingw64\bin\gcc.exe'
-$env:PATH='D:\Projects\MiniLab-AI\src-tauri\runtime;C:\msys64\mingw64\bin;'+$env:PATH
-$env:ORT_DYLIB_PATH='D:\Projects\MiniLab-AI\src-tauri\runtime\onnxruntime.dll'
-& "C:\Users\Ahoora\.cargo\bin\rustup.exe" run stable-x86_64-pc-windows-gnu cargo check --manifest-path "D:\Projects\MiniLab-AI\src-tauri\Cargo.toml"
-& "C:\Users\Ahoora\.cargo\bin\rustup.exe" run stable-x86_64-pc-windows-gnu cargo test --manifest-path "D:\Projects\MiniLab-AI\src-tauri\Cargo.toml" -- --nocapture
-```
-
-`cargo check` and `cargo build` completed successfully. `cargo test` completed with:
+`cargo test` was previously run in this workspace with a local ONNX Runtime library and Windows GNU toolchain configuration. It passed:
 
 ```text
 running 2 tests
@@ -71,10 +66,11 @@ test inference::tests::loads_local_onnx_models_and_returns_probabilities ... ok
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 ```
 
-The test process loaded `src-tauri/runtime/onnxruntime.dll` (ONNX Runtime 1.31.0, Windows x64), read both local `model.onnx` files and their `metadata.json` contracts, and returned real ONNX Runtime probabilities. No network or cloud inference was used.
+The test loaded the local ONNX Runtime library, read local `model.onnx` files and `metadata.json` contracts, and returned real probabilities. No network/cloud inference was used.
 
-## Not verified
+## Not verified / known limitations
 
-- Full Tauri packaging and platform-specific installers have not been verified.
-- Interactive behavior in the native desktop window has not been fully exercised in this workspace.
-- Runtime behavior on macOS, Linux and mobile targets has not been verified; those platforms require their own compatible ONNX Runtime library.
+- **Packaged desktop training path (not end-to-end verified):** development training flow is verified. The code resolves bundled `training/` and `data/` resources and uses an app-data writable models directory, but packaged/installed training was **not** validated on a clean installer/machine. Do not claim packaged training parity until a real packaged smoke test passes.
+- Full Tauri packaging and platform-specific installers were not fully verified in this pass.
+- Interactive behavior in the native desktop window was not exhaustively exercised.
+- macOS/Linux/mobile runtime behavior is not verified; those platforms require a compatible ONNX Runtime library.

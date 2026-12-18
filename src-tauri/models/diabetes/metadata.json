@@ -1,0 +1,99 @@
+{
+  "model_name": "Diabetes Classification Experiment",
+  "model_version": "1.0.0",
+  "feature_names": [
+    "Pregnancies",
+    "Glucose",
+    "BloodPressure",
+    "SkinThickness",
+    "Insulin",
+    "BMI",
+    "DiabetesPedigreeFunction",
+    "Age"
+  ],
+  "target_name": "Outcome",
+  "metrics": {
+    "accuracy": 0.7467532467532467,
+    "precision": 0.6119402985074627,
+    "recall": 0.7592592592592593,
+    "f1_score": 0.6776859504132231,
+    "roc_auc": 0.8218518518518519,
+    "confusion_matrix": [
+      [
+        74,
+        26
+      ],
+      [
+        13,
+        41
+      ]
+    ]
+  },
+  "training_date": "2026-11-27T19:30:03.524691Z",
+  "dataset_info": {
+    "name": "Pima Indians Diabetes Database",
+    "source": "UCI Machine Learning Repository (Plotly datasets mirror)",
+    "samples": 768,
+    "features": 8,
+    "target": "Outcome (0 = no diabetes, 1 = diabetes)",
+    "description": "768 female patient records, age 21 and older, of Pima Indian heritage. Zero values in five clinical fields are treated as missing. The held-out test split uses random_state=42."
+  },
+  "scaler": {
+    "mean": [
+      3.8192182410423454,
+      121.67100977198697,
+      72.1400651465798,
+      29.042345276872965,
+      137.70521172638436,
+      32.448208492042966,
+      0.4774283401498189,
+      33.36644951140065
+    ],
+    "scale": [
+      3.3114482165863706,
+      29.979350764655695,
+      12.265119260910417,
+      8.884611281688805,
+      78.70059996835252,
+      6.818562129740754,
+      0.33003119308972656,
+      11.823797902547419
+    ]
+  },
+  "imputer": {
+    "columns": [
+      "Glucose",
+      "BloodPressure",
+      "SkinThickness",
+      "Insulin",
+      "BMI"
+    ],
+    "medians": [
+      117.0,
+      72.0,
+      29.0,
+      125.0,
+      32.4
+    ]
+  },
+  "preprocessing": {
+    "zero_as_missing_columns": [
+      "Glucose",
+      "BloodPressure",
+      "SkinThickness",
+      "Insulin",
+      "BMI"
+    ],
+    "missing_value_strategy": "median imputation fit on the training split only",
+    "scaling": "StandardScaler over all eight features, fit on the training split only"
+  },
+  "model_config": {
+    "algorithm": "RandomForestClassifier",
+    "n_estimators": 120,
+    "max_depth": 7,
+    "class_weight": "balanced",
+    "random_state": 42,
+    "test_size": 0.2
+  },
+  "disclaimer": "This model is for educational purposes only. It is not a medical diagnostic tool and should not be used for clinical decision-making. Consult a healthcare professional for medical advice."
+}

@@ -12,7 +12,7 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => {
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('mini-ai-lab-theme') as Theme | null;
+      const saved = (localStorage.getItem('open-pmi-theme') ?? localStorage.getItem('mini-ai-lab-theme')) as Theme | null;
       if (saved) return saved;
       return window.matchMedia('(prefers-color-scheme: light)').matches ? 'fluent' : 'retro';
     }
@@ -26,14 +26,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const root = document.documentElement;
     root.classList.remove('retro-theme', 'fluent-theme');
     root.classList.add(`${theme}-theme`);
-    localStorage.setItem('mini-ai-lab-theme', theme);
+    localStorage.setItem('open-pmi-theme', theme);
   }, [theme]);
 
   useEffect(() => {
     if (!mounted) return;
     const mediaQuery = window.matchMedia('(prefers-color-scheme: light)');
     const handleChange = (e: MediaQueryListEvent) => {
-      const saved = localStorage.getItem('mini-ai-lab-theme');
+      const saved = localStorage.getItem('open-pmi-theme') ?? localStorage.getItem('mini-ai-lab-theme');
       if (!saved) {
         setThemeState(e.matches ? 'fluent' : 'retro');
       }
