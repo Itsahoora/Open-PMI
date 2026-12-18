@@ -1,0 +1,597 @@
+//! # Experiment Engine (desktop) — training job manager
+//!
+//! A single-worker job queue that spawns the real Python training
+//! pipelines:
+//!
+//! * jobs stream their actual stdout to the frontend as events,
+//! * progress is parsed from explicit `[polar:progress]` lines the
+//!   scripts emit — never invented,
+//! * cancellation kills the process of the running job and marks queued
+//!   jobs as cancelled without starting them,
+//! * successful runs are validated, then recorded in the experiment
+//!   store with their real metrics and lineage.
+
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Instant;
+
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value as Json};
+use tauri::Emitter;
+
+use open_pmi_core::experiments::{
+    generate_run_id, ExperimentRecord, ExperimentStatus, ExperimentStore, LineageNode,
+};
+
+/// Progress lines the Python scripts emit:
+/// `[polar:progress] {"step": "train", "percent": 60}`
+const PROGRESS_PREFIX: &str = "[polar:progress] ";
+
+/// Tail length kept for logs and the experiment record.
+const LOG_TAIL_LINES: usize = 40;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum JobStatus {
+    Queued,
+    Running,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+/// Description of one training job as the frontend sees it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct JobSnapshot {
+    pub id: String,
+    pub model_id: String,
+    pub script: String,
+    pub status: JobStatus,
+    pub started_at: Option<String>,
+    pub ended_at: Option<String>,
+    pub duration_ms: Option<u64>,
+    pub exit_code: Option<i32>,
+    pub progress_percent: Option<u8>,
+    pub progress_step: Option<String>,
+    pub log_tail: Vec<String>,
+    pub error: Option<String>,
+}
+
+/// Serializable training request. `model_id` names the output directory
+/// under the models root and identifies the registry entry to reload.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TrainingSpec {
+    pub model_id: String,
+    pub script: String,
+    pub dataset: String,
+}
+
+/// Internal mutable state per job.
+struct JobInner {
+    id: String,
+    model_id: String,
+    script: String,
+    dataset_file: String,
+    status: JobStatus,
+    started_at: Option<String>,
+    ended_at: Option<String>,
+    duration_ms: Option<u64>,
+    exit_code: Option<i32>,
+    progress_percent: Option<u8>,
+    progress_step: Option<String>,
+    log_tail: Vec<String>,
+    error: Option<String>,
+    /// Handle used to kill the running process on cancellation.
+    child: Option<Arc<Mutex<Child>>>,
+}
+
+/// A single-worker queue: `slot.0` is true while a job runs.
+type QueueSlot = Arc<(Mutex<bool>, Condvar)>;
+
+pub struct TrainingManager {
+    jobs: Mutex<Vec<Arc<Mutex<JobInner>>>>,
+    slot: QueueSlot,
+    python_command: Option<crate::python::PythonCommand>,
+}
+
+impl TrainingManager {
+    pub fn new(python_command: Option<crate::python::PythonCommand>) -> Self {
+        Self {
+            jobs: Mutex::new(Vec::new()),
+            slot: Arc::new((Mutex::new(false), Condvar::new())),
+            python_command,
+        }
+    }
+
+    pub fn python_available(&self) -> bool {
+        self.python_command.is_some()
+    }
+
+    pub fn python_description(&self) -> Option<String> {
+        self.python_command
+            .as_ref()
+            .map(|command| command.description.clone())
+    }
+
+    /// Enqueue a training job. Live updates arrive via the
+    /// `training://update`, `training://progress` and `training://log`
+    /// events. Returns the job id.
+    pub fn enqueue(&self, app: &tauri::AppHandle, spec: TrainingSpec) -> Result<String> {
+        if self.python_command.is_none() {
+            bail!(
+                "no Python interpreter was detected at startup; install Python 3.10+ with the \
+                 training dependencies (python/requirements.txt) or set OPEN_PMI_PYTHON"
+            );
+        }
+        let id = generate_run_id("job");
+        let job = Arc::new(Mutex::new(JobInner {
+            id: id.clone(),
+            model_id: spec.model_id,
+            script: spec.script,
+            dataset_file: spec.dataset,
+            status: JobStatus::Queued,
+            started_at: None,
+            ended_at: None,
+            duration_ms: None,
+            exit_code: None,
+            progress_percent: None,
+            progress_step: None,
+            log_tail: Vec::new(),
+            error: None,
+            child: None,
+        }));
+        self.jobs
+            .lock()
+            .map_err(|e| anyhow::anyhow!("job queue poisoned: {e}"))?
+            .push(job.clone());
+
+        let app_handle = app.clone();
+        let slot = self.slot.clone();
+        std::thread::spawn(move || {
+            run_job(app_handle, job, slot);
+        });
+        Ok(id)
+    }
+
+    /// Cancel a queued or running job. Idempotent for terminal jobs.
+    pub fn cancel(&self, job_id: &str) -> Result<bool> {
+        let jobs = self
+            .jobs
+            .lock()
+            .map_err(|e| anyhow::anyhow!("job queue poisoned: {e}"))?;
+        for job in jobs.iter() {
+            let mut inner = job.lock().map_err(|e| anyhow::anyhow!("job poisoned: {e}"))?;
+            if inner.id != job_id {
+                continue;
+            }
+            match inner.status {
+                JobStatus::Queued => {
+                    inner.status = JobStatus::Cancelled;
+                    inner.ended_at = Some(now_iso());
+                    inner.error = Some("cancelled before starting".to_string());
+                    return Ok(true);
+                }
+                JobStatus::Running => {
+                    if let Some(child_arc) = inner.child.as_ref() {
+                        if let Ok(mut child) = child_arc.lock() {
+                            let _ = child.kill();
+                        }
+                    }
+                    inner.status = JobStatus::Cancelled;
+                    inner.ended_at = Some(now_iso());
+                    return Ok(true);
+                }
+                _ => return Ok(false),
+            }
+        }
+        Ok(false)
+    }
+
+    /// Snapshots of all jobs, newest first.
+    pub fn list(&self) -> Result<Vec<JobSnapshot>> {
+        let jobs = self
+            .jobs
+            .lock()
+            .map_err(|e| anyhow::anyhow!("job queue poisoned: {e}"))?;
+        let mut snapshots = Vec::new();
+        for job in jobs.iter() {
+            let inner = job.lock().map_err(|e| anyhow::anyhow!("job poisoned: {e}"))?;
+            snapshots.push(snapshot_of(&inner));
+        }
+        Ok(snapshots)
+    }
+
+    /// Remove terminal jobs from the live list. Durable history lives in
+    /// the experiment store; this only clears the queue view.
+    pub fn clear_finished(&self) -> Result<()> {
+        let mut jobs = self
+            .jobs
+            .lock()
+            .map_err(|e| anyhow::anyhow!("job queue poisoned: {e}"))?;
+        jobs.retain(|job| {
+            job.lock()
+                .map(|inner| matches!(inner.status, JobStatus::Queued | JobStatus::Running))
+                .unwrap_or(false)
+        });
+        Ok(())
+    }
+}
+
+fn snapshot_of(inner: &JobInner) -> JobSnapshot {
+    JobSnapshot {
+        id: inner.id.clone(),
+        model_id: inner.model_id.clone(),
+        script: inner.script.clone(),
+        status: inner.status,
+        started_at: inner.started_at.clone(),
+        ended_at: inner.ended_at.clone(),
+        duration_ms: inner.duration_ms,
+        exit_code: inner.exit_code,
+        progress_percent: inner.progress_percent,
+        progress_step: inner.progress_step.clone(),
+        log_tail: inner.log_tail.clone(),
+        error: inner.error.clone(),
+    }
+}
+
+/// Run one job to completion, honoring the single-worker slot.
+fn run_job(app: tauri::AppHandle, job: Arc<Mutex<JobInner>>, slot: QueueSlot) {
+    // Wait for the worker slot.
+    {
+        let mut guard = match slot.0.lock() {
+            Ok(guard) => guard,
+            Err(error) => {
+                eprintln!("queue lock poisoned: {error}");
+                return;
+            }
+        };
+        while *guard {
+            guard = match slot.1.wait(guard) {
+                Ok(guard) => guard,
+                Err(error) => {
+                    eprintln!("queue wait failed: {error}");
+                    return;
+                }
+            }
+        }
+        *guard = true;
+    }
+    let result = run_job_inner(&app, job.clone());
+    // Release the slot.
+    if let Ok(mut guard) = slot.0.lock() {
+        *guard = false;
+        slot.1.notify_one();
+    }
+    if let Err(error) = result {
+        let (model_id, _) = {
+            let inner = job.lock().map(|inner| (inner.model_id.clone(), inner.id.clone())).ok();
+            match inner {
+                Some(pair) => pair,
+                None => return,
+            }
+        };
+        eprintln!("training job failed: {error:#}");
+        emit_update(&app, &model_id, JobStatus::Failed);
+    }
+}
+
+fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()> {
+    let (job_id, model_id, script, dataset) = {
+        let mut inner = job
+            .lock()
+            .map_err(|e| anyhow::anyhow!("job poisoned: {e}"))?;
+        // A job cancelled while queued must not start.
+        if inner.status == JobStatus::Cancelled {
+            return Ok(());
+        }
+        inner.status = JobStatus::Running;
+        inner.started_at = Some(now_iso());
+        inner.progress_step = Some("starting".to_string());
+        (
+            inner.id.clone(),
+            inner.model_id.clone(),
+            inner.script.clone(),
+            inner.dataset_file.clone(),
+        )
+    };
+    emit_event(
+        app,
+        "training://update",
+        json!({ "job_id": job_id, "model_id": model_id, "status": JobStatus::Running }),
+    );
+
+    let state = app.state::<crate::state::AppState>();
+    let models_dir = state.models_dir.clone();
+    let training_dir = state.training_dir.clone();
+    let data_dir = state.data_dir.clone();
+    let experiments = ExperimentStore::new(state.experiments_path.clone());
+    let python = state
+        .python_command
+        .clone()
+        .context("python disappeared after enqueue")?;
+
+    let started = Instant::now();
+    let script_path = training_dir.join(&script);
+    if !script_path.is_file() {
+        fail_job(app, &job, &model_id, format!("training script not found: {}", script_path.display()));
+        return Ok(());
+    }
+    let dataset_path = data_dir.join(&dataset);
+    if !dataset_path.is_file() {
+        fail_job(app, &job, &model_id, format!("dataset not found: {}", dataset_path.display()));
+        return Ok(());
+    }
+
+    let mut command = Command::new(&python.executable);
+    for argument in &python.prefix {
+        command.arg(argument);
+    }
+    command
+        .arg(&script_path)
+        .arg("--data-dir")
+        .arg(&data_dir)
+        .arg("--output-dir")
+        .arg(&models_dir)
+        .current_dir(script_path.parent().unwrap_or(std::path::Path::new(".")))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            fail_job(
+                app,
+                &job,
+                &model_id,
+                format!("could not start Python '{}': {error}", python.executable),
+            );
+            return Ok(());
+        }
+    };
+
+    let stdout = child.stdout.take().expect("stdout piped");
+    let stderr = child.stderr.take().expect("stderr piped");
+
+    // Make the process killable for cancellation, then stream its output.
+    let child_arc = Arc::new(Mutex::new(child));
+    if let Ok(mut inner) = job.lock() {
+        inner.child = Some(child_arc.clone());
+    }
+
+    // Capture stderr on a side thread (never block on both pipes).
+    let stderr_tail = Arc::new(Mutex::new(Vec::new()));
+    let stderr_writer = stderr_tail.clone();
+    std::thread::spawn(move || {
+        let reader = BufReader::new(stderr);
+        for line in reader.lines().map_while(Result::ok) {
+            let Ok(mut tail) = stderr_writer.lock() else { break };
+            tail.push(line);
+            if tail.len() > LOG_TAIL_LINES {
+                tail.remove(0);
+            }
+        }
+    });
+
+    let reader = BufReader::new(stdout);
+    let mut cancelled = false;
+    for line in reader.lines() {
+        let line = match line {
+            Ok(line) => line,
+            Err(_) => break,
+        };
+        if let Some(payload) = line.strip_prefix(PROGRESS_PREFIX) {
+            if let Ok(progress) = serde_json::from_str::<Json>(payload) {
+                let percent = progress
+                    .get("percent")
+                    .and_then(Json::as_u64)
+                    .map(|v| v as u8);
+                let step = progress.get("step").and_then(Json::as_str).map(str::to_string);
+                if let Ok(mut inner) = job.lock() {
+                    inner.progress_percent = percent;
+                    inner.progress_step = step.clone();
+                }
+                emit_event(
+                    app,
+                    "training://progress",
+                    json!({ "job_id": job_id, "model_id": model_id, "percent": percent, "step": step }),
+                );
+                continue;
+            }
+        }
+        if let Ok(mut inner) = job.lock() {
+            inner.log_tail.push(line.clone());
+            if inner.log_tail.len() > LOG_TAIL_LINES {
+                inner.log_tail.remove(0);
+            }
+        }
+        emit_event(
+            app,
+            "training://log",
+            json!({ "job_id": job_id, "model_id": model_id, "line": line }),
+        );
+        // Cancellation can arrive while the process streams output.
+        if let Ok(inner) = job.lock() {
+            if inner.status == JobStatus::Cancelled {
+                cancelled = true;
+                break;
+            }
+        }
+    }
+
+    // Wait for the process to exit (killed first when cancelled).
+    let exit = {
+        let mut guard = match child_arc.lock() {
+            Ok(guard) => guard,
+            Err(error) => {
+                fail_job(app, &job, &model_id, format!("training process handle poisoned: {error}"));
+                return Ok(());
+            }
+        };
+        if cancelled {
+            let _ = guard.kill();
+        }
+        guard.wait().ok().map(|status| status.code().unwrap_or(-1))
+    };
+    if let Ok(mut inner) = job.lock() {
+        inner.child = None;
+    }
+
+    let duration_ms = started.elapsed().as_millis() as u64;
+    let stderr_text = stderr_tail
+        .lock()
+        .map(|tail| tail.join("\n"))
+        .unwrap_or_default();
+
+    if cancelled {
+        if let Ok(mut inner) = job.lock() {
+            inner.status = JobStatus::Cancelled;
+            inner.ended_at = Some(now_iso());
+            inner.duration_ms = Some(duration_ms);
+        }
+        emit_update(app, &model_id, JobStatus::Cancelled);
+        return Ok(());
+    }
+
+    let success = matches!(exit, Some(0));
+    if !success {
+        let code = exit.unwrap_or(-1);
+        let message = if stderr_text.is_empty() {
+            format!("python exited with code {code}")
+        } else {
+            format!("python exited with code {code}; last stderr:\n{stderr_text}")
+        };
+        fail_job(app, &job, &model_id, message);
+        return Ok(());
+    }
+
+    // Validate the produced artifacts before declaring success.
+    let output_dir = models_dir.join(&model_id);
+    match open_pmi_core::read_model_dir(&output_dir)
+        .map_err(|error| format!("{error:#}"))
+        .and_then(|(manifest, artifact)| {
+            let hash = open_pmi_core::sha256_file(&artifact).ok();
+            Ok((manifest, hash))
+        })
+    {
+        Ok((manifest, hash)) => {
+            let log_tail = job.lock().map(|inner| inner.log_tail.join("\n")).ok();
+            let record = ExperimentRecord {
+                id: generate_run_id("run"),
+                model_id: manifest.id.clone(),
+                model_name: manifest.name.clone(),
+                model_version: Some(manifest.version.clone()),
+                started_at: now_iso(),
+                ended_at: Some(now_iso()),
+                duration_ms,
+                status: ExperimentStatus::Succeeded,
+                environment: "desktop-python".to_string(),
+                environment_details: json!({
+                    "python": python.description,
+                    "script": script,
+                }),
+                dataset: manifest
+                    .dataset
+                    .clone()
+                    .and_then(|dataset| serde_json::to_value(&dataset).ok())
+                    .unwrap_or(Json::Null),
+                config: manifest.training.clone().unwrap_or(Json::Null),
+                random_seed: manifest
+                    .training
+                    .as_ref()
+                    .and_then(|training| training.get("random_seed"))
+                    .and_then(Json::as_i64),
+                metrics: manifest.metrics.clone(),
+                artifact_hash: hash,
+                lineage: experiment_lineage(&manifest),
+                log_tail,
+                error: None,
+            };
+            if let Err(error) = experiments.append(&record) {
+                eprintln!("could not record the experiment: {error:#}");
+            }
+            if let Ok(mut inner) = job.lock() {
+                inner.status = JobStatus::Succeeded;
+                inner.ended_at = Some(now_iso());
+                inner.duration_ms = Some(duration_ms);
+                inner.exit_code = exit;
+            }
+            emit_update(app, &model_id, JobStatus::Succeeded);
+            // Make the fresh artifact visible in the registry.
+            crate::state::reload_model(app, &model_id);
+        }
+        Err(error) => {
+            fail_job(
+                app,
+                &job,
+                &model_id,
+                format!("training output validation failed: {error}"),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn experiment_lineage(manifest: &open_pmi_core::Manifest) -> Vec<LineageNode> {
+    let dataset_meta = manifest
+        .dataset
+        .as_ref()
+        .map(|dataset| json!({ "id": dataset.id, "name": dataset.name }))
+        .unwrap_or(Json::Null);
+    ExperimentRecord::desktop_lineage(
+        &manifest.id,
+        manifest
+            .dataset
+            .as_ref()
+            .map(|d| d.name.as_str())
+            .unwrap_or("dataset"),
+        manifest
+            .dataset
+            .as_ref()
+            .map(|d| d.id.as_str())
+            .unwrap_or("dataset"),
+        manifest
+            .artifact
+            .as_ref()
+            .and_then(|artifact| artifact.sha256.as_deref()),
+        manifest.metrics.as_ref(),
+    )
+    .into_iter()
+    .chain(std::iter::once(LineageNode::Registration {
+        id: format!("registry:{}", manifest.id),
+        label: format!("Registered in the catalog — {}", manifest.name),
+        parents: vec![format!("eval:{}", manifest.id)],
+        meta: dataset_meta,
+    }))
+    .collect()
+}
+
+fn fail_job(app: &tauri::AppHandle, job: &Arc<Mutex<JobInner>>, model_id: &str, message: String) {
+    if let Ok(mut inner) = job.lock() {
+        inner.status = JobStatus::Failed;
+        inner.ended_at = Some(now_iso());
+        inner.error = Some(message.clone());
+        inner.log_tail.push(message);
+    }
+    emit_update(app, model_id, JobStatus::Failed);
+}
+
+fn emit_update(app: &tauri::AppHandle, model_id: &str, status: JobStatus) {
+    emit_event(
+        app,
+        "training://update",
+        json!({ "model_id": model_id, "status": status }),
+    );
+}
+
+fn emit_event(app: &tauri::AppHandle, channel: &str, payload: Json) {
+    if let Err(error) = app.emit(channel, payload) {
+        eprintln!("could not emit {channel}: {error}");
+    }
+}
+
+fn now_iso() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}

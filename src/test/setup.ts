@@ -26,12 +26,19 @@ Object.defineProperty(window, 'matchMedia', {
   })),
 });
 
-// Mock localStorage
+// A functional in-memory localStorage: the app's persistence behavior
+// (themes, engine URL, experiments) is part of what we test, so the mock
+// must actually store values.
+const localStorageStore = new Map<string, string>();
 const localStorageMock = {
-  getItem: vi.fn(),
-  setItem: vi.fn(),
-  removeItem: vi.fn(),
-  clear: vi.fn(),
+  getItem: vi.fn((key: string) => localStorageStore.get(key) ?? null),
+  setItem: vi.fn((key: string, value: string) => {
+    localStorageStore.set(key, String(value));
+  }),
+  removeItem: vi.fn((key: string) => {
+    localStorageStore.delete(key);
+  }),
+  clear: vi.fn(() => localStorageStore.clear()),
 };
 Object.defineProperty(window, 'localStorage', {
   value: localStorageMock,

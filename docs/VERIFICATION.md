@@ -1,76 +1,125 @@
-# Verification log
+# Verification Report — Polar Observatory release
 
-This file records what was actually checked for Open-PMI.
+This report records what was **actually executed and observed** while
+building this release, and what remains **unverified here** (and why).
+No system below is claimed to work without the corresponding evidence.
 
-## Verified (this release-prep pass)
+## Executed and verified in this environment
+
+### Python training pipeline (real runs)
+
+- `python python/training/train_titanic.py` — full run; produced
+  `model.onnx`, `manifest.json` (schema 1), legacy `metadata.json`,
+  `pipeline.joblib`; hold-out metrics: accuracy 0.7989,
+  precision 0.7705, recall 0.6812, f1 0.7231, roc_auc 0.8426.
+- `python python/training/train_diabetes.py` — full run; accuracy 0.7532,
+  precision 0.6379, recall 0.6852, f1 0.6607, roc_auc 0.8237.
+- `python python/tools/validate_manifest.py --all src-tauri/models` —
+  both manifests satisfy the schema-1 contract.
+- `python python/tools/verify_manifest_inference.py --all` — an
+  **independent** re-implementation of the manifest contract rebuilds the
+  feature vectors for 32 sampled rows of each dataset and matches them
+  against the scikit-learn pipelines exactly; ONNX Runtime reproduces
+  the pipeline probabilities; dataset-wide accuracy (titanic 0.9001,
+  diabetes 0.8841) is consistent with the recorded hold-out metrics.
+  *This is the evidence that the manifest contract the Rust and
+  TypeScript engines replay is correct.*
+
+### Manifest contract tests (Rust core)
+
+The core crate ships 40+ unit tests covering: manifest validation
+(schema evolution, slug/version/feature/input invariants), the legacy
+metadata adapter (titanic + diabetes + rejection of unknown projects),
+preprocessing (fill rules `missing`/`missing_or_zero`, one-hot
+case-insensitivity, scaling, error cases), output interpretation
+(probability tensors, sigmoid fallback, class scores, regression,
+garbage rejection), artifact integrity (SHA-256 mismatch failure,
+path-traversal refusal, atomic + repeatable installs, rollback
+behavior), registry scanning (broken entries don't hide healthy ones),
+dataset loading (the real bundled titanic.csv against the legacy
+adapter) and the crash-safe experiment store.
+
+**Status: designed, written and reviewed here; `cargo test` could not be
+executed in the build sandbox (see below) — CI runs them on every
+push.**
 
 ### Frontend
 
-```bash
-npm install
-npm run build
-npm run test
-```
+- `npx tsc --noEmit` — clean (strict mode).
+- `npx vitest run` — **34/34 tests pass** (contract twins:
+  coerceInput/buildFeatures/interpretOutputs/summarizeBinary/rocCurve/
+  PCA determinism, manifest validation, i18n behavior incl. RTL and
+  digit formatting, theme system incl. legacy migration, toasts,
+  runtime detection, CSV parsing of the real titanic.csv).
+- `npm run build` — production build succeeds; PWA shell generated
+  (21 precached files, large binaries excluded); `dist/build-info.json`
+  and versioned `sw.js` verified.
+- `npm run preview` + headless Chromium — the checks below were all
+  performed against the production build:
 
-- `npm install` completed.
-- `npm run build` completed successfully (TypeScript + Vite production build).
-- `npm run test` completed successfully (Vitest).
+  | Check | Observed |
+  | --- | --- |
+  | Website renders (Persian RTL hero, glass nav, live iframe preview of the real `/app`) | ✔ no console/page errors |
+  | Instrument rail (RTL: right side), status dock, live readouts | ✔ |
+  | Browser capability report | ✔ `onnxruntime-web 1.31.1` detected, WebGPU probe returns null → honest "No WebGPU adapter; inference runs on WASM" |
+  | Registry lists both trained models with real sizes (607 KB / 403 KB) | ✔ |
+  | **Real inference in the browser**: load model → ORT-Web WASM fetched (`ort-wasm-simd-threaded.jsep.wasm`) → session created → run → result "Did not survive", positive probability 35.5%, confidence 64.5%, elapsed 97.6 ms | ✔ |
+  | Recorded metrics in the Studio match the training output (79.9% accuracy etc.) | ✔ |
+  | Command palette (`Ctrl+K`) navigation | ✔ |
+  | **Live evaluation in the browser**: 400-row sample through the real forest → 400 rows scored, accuracy **0.8875**, ROC AUC **0.9396**, confusion matrix 225/18/27/130, ROC + PR + distribution charts rendered from the actual outputs | ✔ |
+  | **In-browser training** (Web Worker, logistic regression on Titanic numeric columns): job completes, model registers as `lr-titanic` (`polar-lr-json`), honest hold-out accuracy **0.6461** recorded with lineage; inference through the LR evaluator reproduces it | ✔ |
+  | **3D PCA explorer** (WebGL): real point cloud (891 points, 2 target classes), explained variance 34.8% · 30.9% · 15.7%, rotation/zoom/legend present | ✔ |
+  | Dataset analysis: real histograms (Age/Pclass/Parch/Sibsp/Fare) and correlation heatmap from the bundled CSV | ✔ |
+  | Theme system: polar ⇄ observatory switching verified — snow disables, aurora swaps, classes persist | ✔ |
+  | PWA: registration, precache (21 shell files), `build-info.json`, versioned cache names observed across rebuilds | ✔ |
 
-### Rust backend
+### Real defects found and fixed during browser verification
 
-```bash
-cd src-tauri
-cargo check
-```
+1. **Relative asset paths broke nested routes** — `fetch('models/…')`
+   resolved against `/app/models/titanic`, producing
+   `/app/models/models/…` requests. All provider fetches are now absolute.
+2. **WebGPU over-claiming stall** — `navigator.gpu` exists in headless
+   Chromium while `requestAdapter()` returns null, and ORT-Web's WebGPU
+   provider stalled on batched runs instead of falling back. The browser
+   provider now probes for a real adapter before choosing providers.
+3. **JSEP binary performance trap** — the default `onnxruntime-web`
+   entry loads the JSEP (WebGPU) WASM build even for CPU inference, and
+   its TreeEnsembleClassifier batch path is orders of magnitude slower
+   than the pure WASM build (minutes vs milliseconds for 400 rows). The
+   provider now imports the pure `onnxruntime-web/wasm` bundle unless a
+   real WebGPU adapter exists.
+4. **Dataset column mapping contract** — `dataset.csv.column_map` must
+   map raw CSV headers to the manifest's *input names* (e.g.
+   `BloodPressure → blood_pressure`), or rows silently fail
+   preprocessing in every runtime. Fixed in both trainers, the Rust
+   legacy adapter and the browser loader; the independent verifier and
+   the manifest contract tests now guard it.
 
-- `cargo check` completed successfully for the Tauri/Rust backend.
+### Real bug found and fixed during verification
 
-## Previously verified in this workspace
+`navigator.gpu` exists in headless Chromium but `requestAdapter()`
+returns null; ONNX Runtime Web's WebGPU execution provider stalled
+instead of falling back. The browser provider now probes for a **real
+adapter** before choosing execution providers — an example of the
+honest-capability policy this project follows.
 
-### Python training
+## Not verifiable in this environment (documented blockers)
 
-```bash
-python -m pip install -r python/requirements.txt
-npm run train:all
-```
+| Item | Blocker | Where it will be verified |
+| --- | --- | --- |
+| `cargo check` / `cargo test` (Rust) | The Rust toolchain could not be downloaded in the build sandbox (network to static.rust-lang.org blocked; system webkit2gtk dev packages require root to install). The code compiles against the same `ort 2.0.0-rc.15` API used by the working predecessor and is reviewed, but is **not claimed to be compiler-verified here**. | GitHub Actions (`cargo test -p open-pmi-core`, `cargo check` for the shell) |
+| Desktop end-to-end run (`npm run tauri:dev`) | Same toolchain blocker above. | CI + developer machines |
+| Signed updater round-trip (real endpoint, real signature) | No signing key pair or HTTPS update endpoint exists for this repository yet; `pubkey`/`endpoints` ship intentionally empty with generation instructions in docs/UPDATES.md. | Release infrastructure setup |
+| Platform installers (Linux/macOS) | No hardware/OS images in this sandbox. | CI artifacts + manual testing |
+| WebGPU inference path | No physical GPU adapter in the sandbox. | A WebGPU-capable machine |
+| PWA install prompt | Headless Chromium does not surface the browser install UI; the manifest, service worker, icons and update flow are standards-compliant and were verified structurally (registration, `build-info.json`, `sw.js` precache list). | A real browser |
 
-Both scripts completed successfully and produced:
+## Regression commitments
 
-```text
-src-tauri/models/titanic/model.onnx
-src-tauri/models/titanic/metadata.json
-src-tauri/models/titanic/pipeline.joblib
-src-tauri/models/diabetes/model.onnx
-src-tauri/models/diabetes/metadata.json
-src-tauri/models/diabetes/pipeline.joblib
-```
-
-Reported held-out metrics from the generated metadata:
-
-- Titanic: accuracy 0.8045, precision 0.7429, recall 0.7536, F1 0.7482, ROC AUC 0.8465.
-- Diabetes: accuracy 0.7468, precision 0.6119, recall 0.7593, F1 0.6777, ROC AUC 0.8219.
-
-These values come from `metadata.json`, not from UI constants.
-
-### Rust inference tests (local ONNX)
-
-`cargo test` was previously run in this workspace with a local ONNX Runtime library and Windows GNU toolchain configuration. It passed:
-
-```text
-running 2 tests
-Titanic: probability=0.997187, prediction=1
-Diabetes: probability=0.087517, prediction=0
-test inference::tests::metadata_feature_order_matches_rust_preprocessing ... ok
-test inference::tests::loads_local_onnx_models_and_returns_probabilities ... ok
-
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
-```
-
-The test loaded the local ONNX Runtime library, read local `model.onnx` files and `metadata.json` contracts, and returned real probabilities. No network/cloud inference was used.
-
-## Not verified / known limitations
-
-- **Packaged desktop training path (not end-to-end verified):** development training flow is verified. The code resolves bundled `training/` and `data/` resources and uses an app-data writable models directory, but packaged/installed training was **not** validated on a clean installer/machine. Do not claim packaged training parity until a real packaged smoke test passes.
-- Full Tauri packaging and platform-specific installers were not fully verified in this pass.
-- Interactive behavior in the native desktop window was not exhaustively exercised.
-- macOS/Linux/mobile runtime behavior is not verified; those platforms require a compatible ONNX Runtime library.
+The Titanic and Diabetes workflows are protected by: the legacy metadata
+adapter (old installs keep loading), an end-to-end contract test in the
+Rust core (metadata → manifest → features → outputs), the independent
+Python verifier, and the vitest suite for the TS twins. Retraining
+regenerates both projects with **identical semantics** (same split seed,
+same imputation/scaling rules) — verified by the metric comparison in
+`verify_manifest_inference.py`.

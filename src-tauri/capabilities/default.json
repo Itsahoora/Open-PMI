@@ -1,7 +1,20 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Core permissions required by the Open-PMI window",
+  "description": "Minimal permissions required by the Polar Observatory window",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "updater:default",
+    "updater:allow-check",
+    "updater:allow-download",
+    "updater:allow-install",
+    "process:default",
+    "process:allow-restart",
+    "process:allow-exit",
+    "opener:default",
+    "opener:allow-open-url",
+    "dialog:default",
+    "dialog:allow-open"
+  ]
 }

@@ -1,18 +1,34 @@
 [package]
 name = "open-pmi"
-version = "0.1.0"
-description = "Open-PMI: a local-first desktop machine learning laboratory for educational purposes"
+version = "0.2.0"
+description = "Open-PMI Polar Observatory: a local-first desktop machine learning laboratory"
 edition = "2021"
+license = "MIT"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+open-pmi-core = { path = "../crates/open-pmi-core" }
+
 tauri = { version = "2", features = [] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1.0", features = ["rt", "rt-multi-thread"] }
 anyhow = "1.0"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # ort 1.x is yanked on crates.io; this is the current non-yanked release.
 # `load-dynamic` keeps inference offline and avoids the missing GNU prebuilt link binary.
+# The runtime library itself is resolved per-platform at startup
+# (see src/engine.rs — runtime resolution and platform notes).
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["api-31", "load-dynamic", "ndarray", "std", "tracing"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

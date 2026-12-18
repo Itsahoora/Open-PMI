@@ -1,18 +1,27 @@
 """Train the Titanic survival model and export a self-contained ONNX artifact.
 
-The preprocessing performed here is mirrored exactly in src-tauri/src/inference.rs.
-The metadata.json written beside model.onnx is the single source of truth for
-feature order, imputation values and StandardScaler statistics.
+The pipeline emits three coordinated outputs into ``<output-dir>/titanic``:
 
-In development the script uses the repository's data/ and src-tauri/models/
-directories. The desktop app passes --data-dir and --output-dir so training also
-works from a read-only installed bundle with writable application data.
+* ``model.onnx`` — the executable graph (zipmap disabled so inference
+  receives a plain probability distribution),
+* ``manifest.json`` — the schema-1 Polar Observatory manifest describing
+  inputs, feature transforms, outputs, metrics, provenance and the
+  artifact integrity hash,
+* ``metadata.json`` — the legacy metadata document, kept so installed
+  applications older than the Polar Observatory release continue to work
+  during the update window,
+* ``pipeline.joblib`` — the fitted pipeline for Python-side inspection.
+
+The Rust inference engine mirrors the preprocessing here through the
+manifest's feature transforms — the manifest is the single source of truth.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import platform
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
@@ -20,6 +29,7 @@ from typing import Sequence
 import joblib
 import numpy as np
 import pandas as pd
+import sklearn
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
     accuracy_score,
@@ -34,17 +44,24 @@ from sklearn.preprocessing import StandardScaler
 from skl2onnx import convert_sklearn
 from skl2onnx.common.data_types import FloatTensorType
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from polar_manifest import (  # noqa: E402
+    build_manifest,
+    progress,
+    write_legacy_metadata,
+    write_manifest,
+)
+
 RANDOM_STATE = 42
 TEST_SIZE = 0.2
 N_ESTIMATORS = 120
 MAX_DEPTH = 8
+MODEL_VERSION = "1.2.0"
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_PATH = PROJECT_ROOT / "data" / "titanic.csv"
 MODELS_DIR = PROJECT_ROOT / "src-tauri" / "models" / "titanic"
 MODEL_PATH = MODELS_DIR / "model.onnx"
-METADATA_PATH = MODELS_DIR / "metadata.json"
-PIPELINE_PATH = MODELS_DIR / "pipeline.joblib"
 
 RAW_COLUMNS = ["Pclass", "Sex", "Age", "SibSp", "Parch", "Fare", "Embarked"]
 FEATURE_NAMES = [
@@ -58,6 +75,31 @@ FEATURE_NAMES = [
     "Embarked_S",
 ]
 IMPUTE_COLUMNS = ["Age", "Fare"]
+
+# Internal rename: raw CSV headers -> the TitleCase training columns.
+CSV_COLUMN_MAP = {
+    "survived": "Survived",
+    "pclass": "Pclass",
+    "sex": "Sex",
+    "age": "Age",
+    "sibsp": "SibSp",
+    "parch": "Parch",
+    "fare": "Fare",
+    "embarked": "Embarked",
+}
+
+# What the MANIFEST's dataset.csv.column_map says: raw header -> the
+# manifest input name (label column stays canonical).
+MANIFEST_COLUMN_MAP = {
+    "survived": "Survived",
+    "pclass": "pclass",
+    "sex": "sex",
+    "age": "age",
+    "sibsp": "sibsp",
+    "parch": "parch",
+    "fare": "fare",
+    "embarked": "embarked",
+}
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -76,7 +118,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 
 def configure_paths(args: argparse.Namespace) -> None:
-    global DATA_PATH, MODELS_DIR, MODEL_PATH, METADATA_PATH, PIPELINE_PATH
+    global DATA_PATH, MODELS_DIR, MODEL_PATH
 
     data_root = args.data_dir.resolve() if args.data_dir else PROJECT_ROOT / "data"
     output_root = (
@@ -87,8 +129,6 @@ def configure_paths(args: argparse.Namespace) -> None:
     DATA_PATH = data_root / "titanic.csv"
     MODELS_DIR = output_root / "titanic"
     MODEL_PATH = MODELS_DIR / "model.onnx"
-    METADATA_PATH = MODELS_DIR / "metadata.json"
-    PIPELINE_PATH = MODELS_DIR / "pipeline.joblib"
 
 
 def load_dataset() -> pd.DataFrame:
@@ -99,17 +139,7 @@ def load_dataset() -> pd.DataFrame:
         )
 
     df = pd.read_csv(DATA_PATH)
-    rename = {
-        "survived": "Survived",
-        "pclass": "Pclass",
-        "sex": "Sex",
-        "age": "Age",
-        "sibsp": "SibSp",
-        "parch": "Parch",
-        "fare": "Fare",
-        "embarked": "Embarked",
-    }
-    df = df.rename(columns=rename)
+    df = df.rename(columns=CSV_COLUMN_MAP)
 
     required = RAW_COLUMNS + ["Survived"]
     missing = [column for column in required if column not in df.columns]
@@ -186,32 +216,147 @@ def evaluate(model, x_test: np.ndarray, y_test: pd.Series) -> dict:
     }
 
 
+def manifest_inputs() -> list[dict]:
+    return [
+        {
+            "name": "pclass",
+            "label": "Ticket class",
+            "kind": "integer",
+            "required": True,
+            "min": 1,
+            "max": 3,
+            "default": 3,
+            "unit": "class",
+        },
+        {
+            "name": "sex",
+            "label": "Sex",
+            "kind": "categorical",
+            "required": True,
+            "options": ["male", "female"],
+            "default": "male",
+        },
+        {
+            "name": "age",
+            "label": "Age",
+            "kind": "float",
+            "required": False,
+            "nullable": True,
+            "min": 0,
+            "max": 120,
+            "default": 30.0,
+            "unit": "years",
+        },
+        {
+            "name": "sibsp",
+            "label": "Siblings / spouses aboard",
+            "kind": "integer",
+            "required": True,
+            "min": 0,
+            "max": 20,
+            "default": 0,
+        },
+        {
+            "name": "parch",
+            "label": "Parents / children aboard",
+            "kind": "integer",
+            "required": True,
+            "min": 0,
+            "max": 20,
+            "default": 0,
+        },
+        {
+            "name": "fare",
+            "label": "Ticket fare",
+            "kind": "float",
+            "required": False,
+            "nullable": True,
+            "min": 0,
+            "max": 1000,
+            "default": 32.0,
+        },
+        {
+            "name": "embarked",
+            "label": "Embarkation port",
+            "kind": "categorical",
+            "required": False,
+            "options": ["C", "Q", "S"],
+            "default": "S",
+        },
+    ]
+
+
+def manifest_features(params: dict) -> list[dict]:
+    """Feature transforms mirroring `transform_raw` exactly.
+
+    The scale entries come from the fitted StandardScaler: the manifest
+    is the single source of truth the Rust engine replays at inference.
+    """
+    scaler = params["scaler"]
+    fill_sources = {
+        "Age": {"when": "missing", "value": params["age_median"]},
+        "Fare": {"when": "missing", "value": params["fare_median"]},
+    }
+    encodings = {
+        "Pclass": "identity",
+        "Age": "identity",
+        "SibSp": "identity",
+        "Parch": "identity",
+        "Fare": "identity",
+        "Sex_male": {"one_hot": {"category": "male"}},
+        "Embarked_Q": {"one_hot": {"category": "Q"}},
+        "Embarked_S": {"one_hot": {"category": "S"}},
+    }
+    # The embarked fill applies to the raw categorical before one-hot.
+    embarked_fill = {"when": "missing", "value": params["embarked_fill"].upper()}
+
+    features = []
+    for index, name in enumerate(FEATURE_NAMES):
+        source = {
+            "Pclass": "pclass",
+            "Age": "age",
+            "SibSp": "sibsp",
+            "Parch": "parch",
+            "Fare": "fare",
+            "Sex_male": "sex",
+            "Embarked_Q": "embarked",
+            "Embarked_S": "embarked",
+        }[name]
+        feature = {
+            "name": name,
+            "source": source,
+            "encoding": encodings[name],
+        }
+        if name in fill_sources:
+            feature["fill"] = fill_sources[name]
+        if name in ("Embarked_Q", "Embarked_S"):
+            feature["fill"] = embarked_fill
+        feature["scale"] = {
+            "mean": float(scaler.mean_[index]),
+            "std": float(scaler.scale_[index]),
+        }
+        features.append(feature)
+    return features
+
+
 def validate_outputs() -> None:
     """Fail the command clearly if any artifact needed by inference is missing."""
-    for path in (MODEL_PATH, METADATA_PATH, PIPELINE_PATH):
+    for path in (MODEL_PATH, MODELS_DIR / "manifest.json", MODELS_DIR / "metadata.json", MODELS_DIR / "pipeline.joblib"):
         if not path.is_file():
             raise RuntimeError(f"Training output was not created: {path}")
         if path.stat().st_size == 0:
             raise RuntimeError(f"Training output is empty: {path}")
 
-    metadata = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
-    if metadata.get("feature_names") != FEATURE_NAMES:
-        raise RuntimeError("Generated metadata has an unexpected feature order")
+    manifest = json.loads((MODELS_DIR / "manifest.json").read_text(encoding="utf-8"))
+    if [feature["name"] for feature in manifest["features"]] != FEATURE_NAMES:
+        raise RuntimeError("Generated manifest has an unexpected feature order")
 
-    metrics = metadata.get("metrics")
+    metrics = manifest.get("metrics")
     required_metrics = ("accuracy", "precision", "recall", "f1_score", "roc_auc")
     if not isinstance(metrics, dict) or any(
         not isinstance(metrics.get(key), (int, float)) for key in required_metrics
     ):
-        raise RuntimeError("Generated metadata is missing valid evaluation metrics")
-
-    matrix = metrics.get("confusion_matrix")
-    if (
-        not isinstance(matrix, list)
-        or len(matrix) != 2
-        or any(not isinstance(row, list) or len(row) != 2 for row in matrix)
-    ):
-        raise RuntimeError("Generated metadata has an invalid confusion matrix")
+        raise RuntimeError("Generated manifest is missing valid evaluation metrics")
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -224,9 +369,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     print(f"Output: {MODELS_DIR}")
     print("=" * 64)
 
+    progress("load", 10, "loading dataset")
     df = load_dataset()
     print(f"Loaded {len(df)} rows")
 
+    progress("split", 25, f"hold-out split test_size={TEST_SIZE}")
     x_raw = df[RAW_COLUMNS]
     y = df["Survived"]
     x_train_raw, x_test_raw, y_train, y_test = train_test_split(
@@ -237,6 +384,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         stratify=y,
     )
 
+    progress("preprocess", 40, "fitting imputation and scaler on the train split")
     params = fit_preprocessing(x_train_raw)
     x_train = params["scaler"].transform(
         transform_raw(
@@ -255,6 +403,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
     )
 
+    progress("train", 60, f"RandomForest n_estimators={N_ESTIMATORS} max_depth={MAX_DEPTH}")
     model = RandomForestClassifier(
         n_estimators=N_ESTIMATORS,
         max_depth=MAX_DEPTH,
@@ -264,6 +413,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     model.fit(x_train, y_train)
 
+    progress("evaluate", 80, "scoring the held-out split")
     metrics = evaluate(model, x_test, y_test)
     print(
         "Hold-out metrics: "
@@ -274,6 +424,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         f"roc_auc={metrics['roc_auc']:.4f}"
     )
 
+    progress("export", 90, "converting to ONNX (opset 12, zipmap disabled)")
     onnx_model = convert_sklearn(
         model,
         initial_types=[("float_input", FloatTensorType([None, len(FEATURE_NAMES)]))],
@@ -292,30 +443,99 @@ def main(argv: Sequence[str] | None = None) -> None:
             "embarked_fill": params["embarked_fill"],
             "feature_names": FEATURE_NAMES,
         },
-        PIPELINE_PATH,
+        MODELS_DIR / "pipeline.joblib",
     )
-    print(f"Wrote {PIPELINE_PATH}")
+    print(f"Wrote {MODELS_DIR / 'pipeline.joblib'}")
 
-    metadata = {
+    training_date = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    dataset_block = {
+        "id": "titanic",
+        "name": "Titanic - Machine Learning from Disaster",
+        "source": (
+            "Seaborn sample dataset (seaborn-data/titanic.csv), "
+            "derived from the Kaggle Titanic training set"
+        ),
+        "samples": len(df),
+        "target": "Survived",
+        "description": (
+            f"{len(df)} passenger records with class, sex, age, family counts, fare and "
+            "embarkation port. The held-out test split uses random_state=42."
+        ),
+        "csv": {
+            "file": "titanic.csv",
+            "column_map": MANIFEST_COLUMN_MAP,
+            "target_column": "Survived",
+        },
+    }
+    training_config = {
+        "algorithm": "RandomForestClassifier",
+        "n_estimators": N_ESTIMATORS,
+        "max_depth": MAX_DEPTH,
+        "class_weight": "balanced",
+        "random_seed": RANDOM_STATE,
+        "test_size": TEST_SIZE,
+        "hyperparameters": {
+            "n_estimators": N_ESTIMATORS,
+            "max_depth": MAX_DEPTH,
+            "class_weight": "balanced",
+        },
+        "preprocessing": "median imputation + one-hot + StandardScaler (train-split only)",
+        "split": {"test_size": TEST_SIZE, "random_state": RANDOM_STATE, "stratified": True},
+    }
+
+    manifest = build_manifest(
+        model_id="titanic",
+        name="Titanic Survival Predictor",
+        description=(
+            "Predicts passenger survival from ticket class, sex, age, family counts, "
+            "fare and embarkation port using a random forest exported to ONNX."
+        ),
+        version=MODEL_VERSION,
+        task="binary_classification",
+        inputs=manifest_inputs(),
+        features=manifest_features(params),
+        outputs={
+            "kind": "binary_probability",
+            "positive_index": 1,
+            "threshold": 0.5,
+        },
+        dataset=dataset_block,
+        metrics=metrics,
+        training=training_config,
+        artifact_path="model.onnx",
+        artifact_file=MODEL_PATH,
+        framework_name="scikit-learn",
+        framework_version=sklearn.__version__,
+        opset=12,
+        class_labels={
+            "map": {"0": "Did not survive", "1": "Survived"},
+            "positive": "Survived",
+            "negative": "Did not survive",
+        },
+        tags=["classification", "tabular", "education", "titanic"],
+        limitations=(
+            "Trained on a single historical passenger manifest; probabilities are "
+            "not causal estimates and the model must not be used outside education."
+        ),
+        training_date=training_date,
+    )
+    manifest_path = write_manifest(manifest, MODELS_DIR)
+    print(f"Wrote {manifest_path}")
+
+    legacy = {
         "model_name": "Titanic Survival Predictor",
-        "model_version": "1.0.0",
+        "model_version": MODEL_VERSION,
         "feature_names": FEATURE_NAMES,
         "target_name": "Survived",
         "metrics": metrics,
-        "training_date": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "training_date": training_date,
         "dataset_info": {
-            "name": "Titanic - Machine Learning from Disaster",
-            "source": (
-                "Seaborn sample dataset (seaborn-data/titanic.csv), "
-                "derived from the Kaggle Titanic training set"
-            ),
-            "samples": len(df),
+            "name": dataset_block["name"],
+            "source": dataset_block["source"],
+            "samples": dataset_block["samples"],
             "features": len(FEATURE_NAMES),
             "target": "Survived (0 = did not survive, 1 = survived)",
-            "description": (
-                "891 passenger records with class, sex, age, family counts, fare and "
-                "embarkation port. The held-out test split uses random_state=42."
-            ),
+            "description": dataset_block["description"],
         },
         "scaler": {
             "mean": [float(value) for value in params["scaler"].mean_],
@@ -334,18 +554,13 @@ def main(argv: Sequence[str] | None = None) -> None:
             ),
             "scaling": "StandardScaler over all model features, fit on the training split only",
         },
-        "model_config": {
-            "algorithm": "RandomForestClassifier",
-            "n_estimators": N_ESTIMATORS,
-            "max_depth": MAX_DEPTH,
-            "class_weight": "balanced",
-            "random_state": RANDOM_STATE,
-            "test_size": TEST_SIZE,
-        },
+        "model_config": training_config,
     }
-    METADATA_PATH.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    legacy_path = write_legacy_metadata(legacy, MODELS_DIR)
+    print(f"Wrote {legacy_path} (legacy compatibility)")
+
     validate_outputs()
-    print(f"Wrote {METADATA_PATH}")
+    progress("done", 100, f"python {platform.python_version()}")
     print("Training complete and artifacts validated.")
 
 

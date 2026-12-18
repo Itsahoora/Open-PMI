@@ -1,12 +1,13 @@
 {
   "name": "open-pmi",
-  "version": "0.1.0",
-  "description": "Open-PMI - a local-first desktop machine learning laboratory for educational purposes",
+  "version": "0.2.0",
+  "description": "Open-PMI Polar Observatory - a local-first machine-learning research environment",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
-    "build:analyze": "tsc && vite build --mode analyze",
+    "build": "npm run prebuild && tsc && vite build",
+    "prebuild": "node scripts/prepare-web.mjs",
+    "build:analyze": "npm run prebuild && tsc && vite build --mode analyze",
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
@@ -14,21 +15,30 @@
     "train:titanic": "python python/training/train_titanic.py",
     "train:diabetes": "python python/training/train_diabetes.py",
     "train:all": "npm run train:titanic && npm run train:diabetes",
+    "verify:manifests": "python python/tools/validate_manifest.py --all src-tauri/models",
+    "verify:inference": "python python/tools/verify_manifest_inference.py --all",
+    "icons": "python python/tools/generate_icons.py",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/plugin-opener": "~2",
+    "@tauri-apps/plugin-process": "~2",
+    "@tauri-apps/plugin-updater": "~2",
     "@types/recharts": "^1.8.29",
     "clsx": "^2.1.0",
     "framer-motion": "^14.14.0",
     "lucide-react": "^0.344.0",
+    "onnxruntime-web": "^1.20.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^7.18.7",
     "recharts": "^3.11.3",
-    "tailwind-merge": "^2.2.1"
+    "tailwind-merge": "^2.2.1",
+    "three": "^0.171.0",
+    "@types/three": "^0.171.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",
@@ -68,7 +78,9 @@
     "machine-learning",
     "desktop-app",
     "scikit-learn",
+    "pwa",
     "education",
-    "offline"
+    "offline",
+    "polar-observatory"
   ]
 }

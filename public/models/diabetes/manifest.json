@@ -1,0 +1,281 @@
+{
+  "schema_version": 1,
+  "id": "diabetes",
+  "name": "Diabetes Classification Experiment",
+  "description": "Binary classification on the Pima Indians Diabetes dataset: predicts diabetes onset from clinical measurements using a random forest exported to ONNX.",
+  "version": "1.2.0",
+  "author": "Open-PMI training pipeline",
+  "framework": {
+    "name": "scikit-learn",
+    "version": "1.5.2"
+  },
+  "format": "onnx",
+  "task": "binary_classification",
+  "tags": [
+    "classification",
+    "diabetes",
+    "education",
+    "health-teaching",
+    "tabular"
+  ],
+  "dataset": {
+    "id": "diabetes",
+    "name": "Pima Indians Diabetes Database",
+    "source": "UCI Machine Learning Repository (Plotly datasets mirror)",
+    "samples": 768,
+    "target": "Outcome",
+    "description": "768 female patient records, age 21 and older, of Pima Indian heritage. Zero values in five clinical fields are treated as missing. The held-out test split uses random_state=42.",
+    "csv": {
+      "file": "diabetes.csv",
+      "column_map": {
+        "Pregnancies": "pregnancies",
+        "Glucose": "glucose",
+        "BloodPressure": "blood_pressure",
+        "SkinThickness": "skin_thickness",
+        "Insulin": "insulin",
+        "BMI": "bmi",
+        "DiabetesPedigreeFunction": "diabetes_pedigree",
+        "Age": "age",
+        "Outcome": "Outcome"
+      },
+      "target_column": "Outcome"
+    }
+  },
+  "inputs": [
+    {
+      "name": "pregnancies",
+      "label": "Number of pregnancies",
+      "kind": "float",
+      "required": true,
+      "min": 0,
+      "max": 20,
+      "default": null
+    },
+    {
+      "name": "glucose",
+      "label": "Plasma glucose concentration (2h)",
+      "kind": "float",
+      "required": true,
+      "min": 0,
+      "max": 300,
+      "default": null
+    },
+    {
+      "name": "blood_pressure",
+      "label": "Diastolic blood pressure",
+      "kind": "float",
+      "required": true,
+      "min": 0,
+      "max": 200,
+      "default": null
+    },
+    {
+      "name": "skin_thickness",
+      "label": "Triceps skin fold thickness",
+      "kind": "float",
+      "required": true,
+      "min": 0,
+      "max": 110,
+      "default": null
+    },
+    {
+      "name": "insulin",
+      "label": "2-hour serum insulin",
+      "kind": "float",
+      "required": true,
+      "min": 0,
+      "max": 900,
+      "default": null
+    },
+    {
+      "name": "bmi",
+      "label": "Body mass index",
+      "kind": "float",
+      "required": true,
+      "min": 0,
+      "max": 80,
+      "default": null
+    },
+    {
+      "name": "diabetes_pedigree",
+      "label": "Diabetes pedigree function",
+      "kind": "float",
+      "required": true,
+      "min": 0,
+      "max": 3,
+      "default": null
+    },
+    {
+      "name": "age",
+      "label": "Age",
+      "kind": "float",
+      "required": true,
+      "min": 1,
+      "max": 120,
+      "default": null
+    }
+  ],
+  "features": [
+    {
+      "name": "Pregnancies",
+      "source": "pregnancies",
+      "encoding": "identity",
+      "scale": {
+        "mean": 3.8192182410423454,
+        "std": 3.311448216586372
+      }
+    },
+    {
+      "name": "Glucose",
+      "source": "glucose",
+      "encoding": "identity",
+      "scale": {
+        "mean": 121.67100977198697,
+        "std": 29.979350764655706
+      },
+      "fill": {
+        "when": "missing_or_zero",
+        "value": 117.0
+      }
+    },
+    {
+      "name": "BloodPressure",
+      "source": "blood_pressure",
+      "encoding": "identity",
+      "scale": {
+        "mean": 72.1400651465798,
+        "std": 12.2651192609104
+      },
+      "fill": {
+        "when": "missing_or_zero",
+        "value": 72.0
+      }
+    },
+    {
+      "name": "SkinThickness",
+      "source": "skin_thickness",
+      "encoding": "identity",
+      "scale": {
+        "mean": 29.042345276872965,
+        "std": 8.884611281688818
+      },
+      "fill": {
+        "when": "missing_or_zero",
+        "value": 29.0
+      }
+    },
+    {
+      "name": "Insulin",
+      "source": "insulin",
+      "encoding": "identity",
+      "scale": {
+        "mean": 137.70521172638436,
+        "std": 78.70059996835236
+      },
+      "fill": {
+        "when": "missing_or_zero",
+        "value": 125.0
+      }
+    },
+    {
+      "name": "BMI",
+      "source": "bmi",
+      "encoding": "identity",
+      "scale": {
+        "mean": 32.44820846905537,
+        "std": 6.81856216148434
+      },
+      "fill": {
+        "when": "missing_or_zero",
+        "value": 32.4
+      }
+    },
+    {
+      "name": "DiabetesPedigreeFunction",
+      "source": "diabetes_pedigree",
+      "encoding": "identity",
+      "scale": {
+        "mean": 0.477428338762215,
+        "std": 0.33003119077476745
+      }
+    },
+    {
+      "name": "Age",
+      "source": "age",
+      "encoding": "identity",
+      "scale": {
+        "mean": 33.36644951140065,
+        "std": 11.82379790254742
+      }
+    }
+  ],
+  "outputs": {
+    "kind": "binary_probability",
+    "positive_index": 1,
+    "threshold": 0.5
+  },
+  "metrics": {
+    "accuracy": 0.7532467532467533,
+    "precision": 0.6379310344827587,
+    "recall": 0.6851851851851852,
+    "f1_score": 0.6607142857142857,
+    "roc_auc": 0.8237037037037037,
+    "confusion_matrix": [
+      [
+        79,
+        21
+      ],
+      [
+        17,
+        37
+      ]
+    ]
+  },
+  "training": {
+    "algorithm": "RandomForestClassifier",
+    "n_estimators": 120,
+    "max_depth": 7,
+    "class_weight": "balanced",
+    "random_seed": 42,
+    "test_size": 0.2,
+    "hyperparameters": {
+      "n_estimators": 120,
+      "max_depth": 7,
+      "class_weight": "balanced"
+    },
+    "preprocessing": "clinical-zero median imputation + StandardScaler (train-split only)",
+    "split": {
+      "test_size": 0.2,
+      "random_state": 42,
+      "stratified": true
+    }
+  },
+  "artifact": {
+    "path": "model.onnx",
+    "sha256": "d0842bc26896a8c349a1a312ea60603216d96d3e71a28f67102c2c3fc753fbf8",
+    "size_bytes": 413682
+  },
+  "runtime": {
+    "backend": "onnxruntime",
+    "opset": 12,
+    "input": {
+      "name": "float_input",
+      "dtype": "float32",
+      "shape": [
+        -1,
+        8
+      ]
+    }
+  },
+  "class_labels": {
+    "map": {
+      "0": "No diabetes",
+      "1": "Diabetes"
+    },
+    "positive": "Diabetes",
+    "negative": "No diabetes"
+  },
+  "limitations": "Trained on a small 1990s clinical dataset with strong class imbalance and missing-value codes; unsuitable for any real medical decision.",
+  "disclaimer": "This model is for educational purposes only. It is not a medical diagnostic tool and must not be used for clinical decision-making. Consult a healthcare professional for medical advice.",
+  "training_date": "2026-12-18T18:27:15.526899Z"
+}

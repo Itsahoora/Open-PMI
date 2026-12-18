@@ -1,0 +1,95 @@
+name: Release
+
+# Produces signed, installable desktop updates plus the versioned web app.
+# The signing private key lives ONLY in repository secrets:
+#   TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+# See docs/UPDATES.md for key generation and channel configuration.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  web:
+    name: Web application (PWA)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+      - run: npm ci
+      - run: npm run test
+      - name: Build web app with trained baseline models
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r python/requirements.txt
+          npm run train:all
+          npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-app
+          path: dist
+
+  desktop:
+    name: Desktop (${{ matrix.label }})
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows-x64
+            os: windows-latest
+            args: ''
+          - label: linux-x64
+            os: ubuntu-latest
+            args: ''
+          - label: macos-arm64
+            os: macos-latest
+            args: '--target aarch64-apple-darwin'
+          - label: macos-x64
+            os: macos-latest
+            args: '--target x86_64-apple-darwin'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux build dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev pkg-config
+      - run: npm ci
+      - name: Train baseline models (bundles real artifacts)
+        run: |
+          pip install -r python/requirements.txt
+          npm run train:all
+      - name: Fetch the platform ONNX Runtime
+        if: matrix.os != 'windows-latest'
+        run: python tools/fetch_ort.py
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - name: Build signed update bundle
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Open-PMI ${{ github.ref_name }} — Polar Observatory'
+          releaseBody: 'See the assets for installers and the signed update bundle. The web app is also deployed from this release.'
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+          args: ${{ matrix.args }}
+      - name: Note on updater endpoints
+        run: |
+          echo "Release created. Configure plugins.updater.endpoints in src-tauri/tauri.conf.json to point at the latest.json of this release to enable in-app updates."

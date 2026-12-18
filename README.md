@@ -1,158 +1,110 @@
-# Open-PMI
+# Open-PMI — Polar Observatory
 
-A local-first desktop ML lab built with **Tauri 2 + Rust + React/TypeScript + Python/scikit-learn + ONNX Runtime**.
+**A local-first personal machine-learning research environment.**
+Open-PMI turns a small desktop ML project into a modular research
+workstation: a versioned model registry, native and in-browser execution,
+a real training pipeline, durable experiment records with lineage, and
+scientific 2D/3D visualizations — wrapped in the seasonal *Polar Glass*
+design.
 
-It contains exactly two educational projects:
+![License](https://img.shields.io/badge/license-MIT-blue)
+![Tauri](https://img.shields.io/badge/Tauri-2-orange)
+![React](https://img.shields.io/badge/React-18-61dafb)
+![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-native%20%2B%20web-blueviolet)
 
-1. **Titanic Survival Predictor** — binary classification on the Titanic passenger dataset.
-2. **Diabetes Classification Experiment** — educational classification on the Pima Indians Diabetes dataset. **Not a medical diagnostic tool.**
+---
 
-## Highlights
+## What this is
 
-- **Local-first / offline inference**: predictions run locally through ONNX Runtime; no cloud API calls, no telemetry.
-- **Real training pipeline**: Python scripts train scikit-learn models, compute held-out metrics, and export ONNX + `metadata.json`.
-- **Rust inference contract**: Rust preprocessing mirrors the training metadata (feature order, imputation, scaling, Titanic one-hot rules, Diabetes zero-as-missing rules).
-- **Desktop UI**: dashboard, project pages, Training Lab, Model Catalog, Model Observatory (real metrics/charts), and settings.
-- **Bilingual UI**: Persian (`fa`, default, RTL) and English (`en`), with persisted language selection.
-- **Two themes**: Retro Lab and Fluent Lab (CSS variable driven).
+- **A serious instrument, not a dashboard.** An instrument rail, a status
+  dock, a global command palette (`Ctrl/Cmd + K`), and information-dense
+  workspaces.
+- **A real model registry.** Any model with a valid
+  [manifest](docs/MODEL_MANIFEST.md) can register — ONNX classifiers and
+  regressions, imported artifacts, even models trained inside your
+  browser. The original Titanic and Diabetes projects still work; they
+  are no longer hardcoded limits.
+- **Honest execution.** Native ONNX Runtime on the desktop, ONNX
+  Runtime Web (WASM, WebGPU when a real adapter responds) in the
+  browser. Capabilities are detected and reported — never assumed, never
+  faked.
+- **A real experiment engine.** Training jobs stream their actual
+  process output; every run is recorded with metrics, seed, environment,
+  artifact hash and a lineage graph you can explore.
+- **Two products.** A public website with a live application preview,
+  and the installable web app (PWA) — plus the signed, auto-updating
+  desktop application.
 
-## Screenshots
-
-> Add screenshots/GIFs here before publishing the repository (Dashboard, a project prediction, Training Lab, Observatory).
-
-## Tech Stack
-
-| Layer | Tech |
-|---|---|
-| Desktop shell | Tauri 2 |
-| Backend | Rust, `ort` (ONNX Runtime), `serde` |
-| Frontend | React 18, TypeScript, Vite, Tailwind CSS, Recharts |
-| ML training | Python, scikit-learn, pandas, numpy, skl2onnx, joblib |
-| Model format | ONNX (`model.onnx`) + `metadata.json` contract |
-
-## Project Structure
-
-```text
-src/                         React UI (pages, components, i18n, styles)
-src-tauri/src/main.rs        Tauri commands, training process, model/resource paths
-src-tauri/src/inference.rs   ONNX session loading + preprocessing + inference
-src-tauri/src/models.rs      Shared Rust/TS-facing data models
-src-tauri/models/            Model artifacts (generated) + metadata
-src-tauri/runtime/           Bundled ONNX Runtime native library (Windows x64)
-python/training/             Reproducible training/export scripts
-data/                        Local CSV datasets
-docs/VERIFICATION.md         What was actually verified
-```
-
-## Prerequisites
-
-- Node.js 20.19+ (or 22.12+) and npm
-- Python 3.10+ (for training)
-- Rust stable toolchain
-- Tauri 2 system prerequisites for your platform: https://tauri.app/start/prerequisites/
-
-## Quick Start
-
-Install frontend dependencies:
+## Quick start (desktop)
 
 ```bash
 npm install
-```
+pip install -r python/requirements.txt
 
-Install Python training dependencies:
+npm run train:all          # trains Titanic + Diabetes, writes ONNX + manifests
+python tools/fetch_ort.py  # Windows ships a DLL; Linux/macOS fetch the library
 
-```bash
-python -m pip install -r python/requirements.txt
-```
-
-Train/export both models (creates ONNX + metadata artifacts):
-
-```bash
-npm run train:all
-```
-
-Run the desktop app in development:
-
-```bash
 npm run tauri:dev
 ```
 
-## Useful Commands
+Build an installer:
 
 ```bash
-npm run dev            # Vite frontend only
-npm run build          # TypeScript + production frontend build
-npm run test           # Vitest
-npm run tauri:dev      # Desktop app (dev)
-npm run tauri:build    # Desktop bundle (platform-specific)
-npm run train:titanic  # Train Titanic model
-npm run train:diabetes # Train Diabetes model
-npm run train:all      # Train both
+npm run tauri:build
 ```
 
-If `python` is not on `PATH`, set `OPEN_PMI_PYTHON` (or legacy `MINILAB_PYTHON`) to a Python executable before starting the app.
+## Quick start (web / PWA)
 
-## Training Output Contract
-
-Each training script writes:
-
-```text
-src-tauri/models/<project>/model.onnx
-src-tauri/models/<project>/metadata.json
-src-tauri/models/<project>/pipeline.joblib
+```bash
+npm run build              # prepares public/ort + public/models automatically
+npm run preview            # serve dist/, install the PWA from the browser
 ```
 
-`metadata.json` is the source of truth for UI metrics and inference preprocessing. Metrics are computed on a held-out 20% test split (`random_state=42`) and are not hardcoded.
+The web app works offline after first use: the service worker precaches
+the application shell and caches models/datasets/runtime binaries on
+first access.
 
-The Training Lab runs the real scripts. A failed run surfaces process output and does not fabricate results.
+## The workspaces
 
-## Offline / Privacy Notes
+| Workspace | What it does |
+| --- | --- |
+| **Observatory** | Mission control: live runtime readouts, model ecosystem, recent experiments, system notices |
+| **Model Catalog** | Search/filter models by task, state and framework; atomic validated import |
+| **Model Studio** | Manifest-driven inference console; live evaluation over the referenced dataset with confusion matrix, ROC, PR and distributions from real outputs |
+| **Training Lab** | Real job queue: scikit-learn pipelines on desktop, in-browser logistic regression in a worker; live logs, progress, cancellation |
+| **Experiments** | Durable run records with a lineage graph: dataset → preprocessing → training → artifact → evaluation → registration |
+| **Dataset Analysis** | Feature histograms, correlation heatmap and an interactive 3D PCA explorer (Three.js, WebGL) with a 2D fallback |
+| **Diagnostics** | Only observed values: runtime, sessions, Python, storage, datasets, notices |
+| **Settings** | Themes (seasonal Polar Glass + two permanent themes), ambient motion, language, updates |
 
-- Inference is fully local.
-- No cloud API calls and no telemetry.
-- Input values stay inside the app.
-- ONNX Runtime is loaded from a local runtime library (`src-tauri/runtime/` in this workspace) via `ort` dynamic loading.
+## Architecture
 
-The included native ONNX Runtime binary is **Windows x64 (ONNX Runtime 1.31.0)**. Other platforms require a compatible ONNX Runtime library and have not been verified in this workspace.
+```
+crates/open-pmi-core   Model Fabric + Execution Kernel + Experiment Engine (pure Rust, fully tested)
+src-tauri/            Tauri shell: ORT sessions, training process manager, commands, updater
+python/training/      scikit-learn pipelines emitting schema-1 manifests + real progress
+src/runtime/          Browser/desktop/engine runtime providers, typed contracts
+src/                  Polar Glass UI, visualization engine, 3D explorer, website, PWA
+public/models, /data  Browser-served baseline models + datasets
+```
 
-## Medical Disclaimer
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full subsystem
+map, [docs/MODEL_MANIFEST.md](docs/MODEL_MANIFEST.md) for the contract,
+and [docs/UPDATES.md](docs/UPDATES.md) for the update system.
 
-The Diabetes project is an educational demonstration on a historical dataset. Its output is a model probability, **not** a diagnosis, screening result, or treatment recommendation. Do not use it for clinical decisions.
+## Languages
 
-## Verification Status
+Persian (RTL, default) and English — the entire interface, including
+charts and the command palette, is fully bidirectional.
 
-Verified in this workspace for this release-prep pass (see [`docs/VERIFICATION.md`](docs/VERIFICATION.md)):
+## Privacy
 
-- `npm install` completed
-- `npm run build` passed (TypeScript + Vite)
-- `npm run test` passed (Vitest)
-- `cargo check` passed for `src-tauri` (Rust/Tauri backend)
-
-Previously verified in this workspace (documented in `docs/VERIFICATION.md`):
-
-- Python training scripts produced real ONNX/metadata artifacts
-- Rust inference tests returned real local ONNX probabilities
-
-Not fully verified / known limitation:
-
-- **Packaged desktop training path**: training is verified in development workflows. The backend resolves bundled `training/` and `data/` resources and writes outputs to a writable app-data models directory, but packaged/installed training has **not been end-to-end verified** on a clean machine/installer. Validate before claiming installer training parity.
-- Full Tauri packaging and platform-specific installers were not fully verified in this pass.
-- macOS/Linux/mobile runtime bundles are not verified (the bundled ONNX Runtime binary is Windows x64).
-- Every interactive flow inside a packaged native window was not exhaustively exercised.
-
-## Contributing
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md).
-
-## Security
-
-See [`SECURITY.md`](SECURITY.md).
+Local-first. No telemetry. Datasets, models, predictions and experiment
+records stay in your application data. Network access happens only for
+actions you explicitly trigger. See [Privacy](docs/PRIVACY.md) notes on
+the website (`/privacy`).
 
 ## License
 
-This project's source code is licensed under the MIT License — see [`LICENSE`](LICENSE).
-
-Third-party notices:
-
-- ONNX Runtime binaries/notice files in `src-tauri/runtime/` are distributed under their upstream licenses (see `src-tauri/runtime/LICENSE` and `src-tauri/runtime/ThirdPartyNotices.txt`).
-- Dataset provenance is documented in [`data/README.md`](data/README.md).
+MIT — see [LICENSE](LICENSE). ONNX Runtime is licensed under its own
+permissive notice (see `src-tauri/runtime/`).

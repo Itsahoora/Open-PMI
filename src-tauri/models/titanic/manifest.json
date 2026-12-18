@@ -1,0 +1,287 @@
+{
+  "schema_version": 1,
+  "id": "titanic",
+  "name": "Titanic Survival Predictor",
+  "description": "Predicts passenger survival from ticket class, sex, age, family counts, fare and embarkation port using a random forest exported to ONNX.",
+  "version": "1.2.0",
+  "author": "Open-PMI training pipeline",
+  "framework": {
+    "name": "scikit-learn",
+    "version": "1.5.2"
+  },
+  "format": "onnx",
+  "task": "binary_classification",
+  "tags": [
+    "classification",
+    "education",
+    "tabular",
+    "titanic"
+  ],
+  "dataset": {
+    "id": "titanic",
+    "name": "Titanic - Machine Learning from Disaster",
+    "source": "Seaborn sample dataset (seaborn-data/titanic.csv), derived from the Kaggle Titanic training set",
+    "samples": 891,
+    "target": "Survived",
+    "description": "891 passenger records with class, sex, age, family counts, fare and embarkation port. The held-out test split uses random_state=42.",
+    "csv": {
+      "file": "titanic.csv",
+      "column_map": {
+        "survived": "Survived",
+        "pclass": "pclass",
+        "sex": "sex",
+        "age": "age",
+        "sibsp": "sibsp",
+        "parch": "parch",
+        "fare": "fare",
+        "embarked": "embarked"
+      },
+      "target_column": "Survived"
+    }
+  },
+  "inputs": [
+    {
+      "name": "pclass",
+      "label": "Ticket class",
+      "kind": "integer",
+      "required": true,
+      "min": 1,
+      "max": 3,
+      "default": 3,
+      "unit": "class"
+    },
+    {
+      "name": "sex",
+      "label": "Sex",
+      "kind": "categorical",
+      "required": true,
+      "options": [
+        "male",
+        "female"
+      ],
+      "default": "male"
+    },
+    {
+      "name": "age",
+      "label": "Age",
+      "kind": "float",
+      "required": false,
+      "nullable": true,
+      "min": 0,
+      "max": 120,
+      "default": 30.0,
+      "unit": "years"
+    },
+    {
+      "name": "sibsp",
+      "label": "Siblings / spouses aboard",
+      "kind": "integer",
+      "required": true,
+      "min": 0,
+      "max": 20,
+      "default": 0
+    },
+    {
+      "name": "parch",
+      "label": "Parents / children aboard",
+      "kind": "integer",
+      "required": true,
+      "min": 0,
+      "max": 20,
+      "default": 0
+    },
+    {
+      "name": "fare",
+      "label": "Ticket fare",
+      "kind": "float",
+      "required": false,
+      "nullable": true,
+      "min": 0,
+      "max": 1000,
+      "default": 32.0
+    },
+    {
+      "name": "embarked",
+      "label": "Embarkation port",
+      "kind": "categorical",
+      "required": false,
+      "options": [
+        "C",
+        "Q",
+        "S"
+      ],
+      "default": "S"
+    }
+  ],
+  "features": [
+    {
+      "name": "Pclass",
+      "source": "pclass",
+      "encoding": "identity",
+      "scale": {
+        "mean": 2.308988764044944,
+        "std": 0.832977662600029
+      }
+    },
+    {
+      "name": "Age",
+      "source": "age",
+      "encoding": "identity",
+      "fill": {
+        "when": "missing",
+        "value": 28.5
+      },
+      "scale": {
+        "mean": 29.55606741571192,
+        "std": 13.016122445821354
+      }
+    },
+    {
+      "name": "SibSp",
+      "source": "sibsp",
+      "encoding": "identity",
+      "scale": {
+        "mean": 0.49297752808988765,
+        "std": 1.0599746178594318
+      }
+    },
+    {
+      "name": "Parch",
+      "source": "parch",
+      "encoding": "identity",
+      "scale": {
+        "mean": 0.3904494382022472,
+        "std": 0.8375451154876439
+      }
+    },
+    {
+      "name": "Fare",
+      "source": "fare",
+      "encoding": "identity",
+      "fill": {
+        "when": "missing",
+        "value": 14.4542
+      },
+      "scale": {
+        "mean": 31.81982631094,
+        "std": 48.02534346447798
+      }
+    },
+    {
+      "name": "Sex_male",
+      "source": "sex",
+      "encoding": {
+        "one_hot": {
+          "category": "male"
+        }
+      },
+      "scale": {
+        "mean": 0.6446629213483146,
+        "std": 0.4786153353027577
+      }
+    },
+    {
+      "name": "Embarked_Q",
+      "source": "embarked",
+      "encoding": {
+        "one_hot": {
+          "category": "Q"
+        }
+      },
+      "fill": {
+        "when": "missing",
+        "value": "S"
+      },
+      "scale": {
+        "mean": 0.07724719101123595,
+        "std": 0.2669832625692275
+      }
+    },
+    {
+      "name": "Embarked_S",
+      "source": "embarked",
+      "encoding": {
+        "one_hot": {
+          "category": "S"
+        }
+      },
+      "fill": {
+        "when": "missing",
+        "value": "S"
+      },
+      "scale": {
+        "mean": 0.7275280898876404,
+        "std": 0.4452313649239937
+      }
+    }
+  ],
+  "outputs": {
+    "kind": "binary_probability",
+    "positive_index": 1,
+    "threshold": 0.5
+  },
+  "metrics": {
+    "accuracy": 0.7988826815642458,
+    "precision": 0.7704918032786885,
+    "recall": 0.6811594202898551,
+    "f1_score": 0.7230769230769231,
+    "roc_auc": 0.8425559947299077,
+    "confusion_matrix": [
+      [
+        96,
+        14
+      ],
+      [
+        22,
+        47
+      ]
+    ]
+  },
+  "training": {
+    "algorithm": "RandomForestClassifier",
+    "n_estimators": 120,
+    "max_depth": 8,
+    "class_weight": "balanced",
+    "random_seed": 42,
+    "test_size": 0.2,
+    "hyperparameters": {
+      "n_estimators": 120,
+      "max_depth": 8,
+      "class_weight": "balanced"
+    },
+    "preprocessing": "median imputation + one-hot + StandardScaler (train-split only)",
+    "split": {
+      "test_size": 0.2,
+      "random_state": 42,
+      "stratified": true
+    }
+  },
+  "artifact": {
+    "path": "model.onnx",
+    "sha256": "fdd9ba632be09de3fed0602e1fb300a6cc603d850e1629a25ae50b9bd048af1c",
+    "size_bytes": 622035
+  },
+  "runtime": {
+    "backend": "onnxruntime",
+    "opset": 12,
+    "input": {
+      "name": "float_input",
+      "dtype": "float32",
+      "shape": [
+        -1,
+        8
+      ]
+    }
+  },
+  "class_labels": {
+    "map": {
+      "0": "Did not survive",
+      "1": "Survived"
+    },
+    "positive": "Survived",
+    "negative": "Did not survive"
+  },
+  "limitations": "Trained on a single historical passenger manifest; probabilities are not causal estimates and the model must not be used outside education.",
+  "disclaimer": null,
+  "training_date": "2026-12-18T18:27:10.273167Z"
+}
