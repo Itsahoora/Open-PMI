@@ -114,5 +114,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.web.outputs.release_tag }}
         run: |
-          gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" \
+          RELEASE_ID="$(
+            gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate \
+              --jq '.[] | select(.tag_name == env.RELEASE_TAG) | .id' |
+              head -n 1
+          )"
+
+          if [ -z "${RELEASE_ID}" ] || [ "${RELEASE_ID}" = "null" ] ||
+             [[ ! "${RELEASE_ID}" =~ ^[0-9]+$ ]]; then
+            echo "::error::Draft release for ${RELEASE_TAG} was not found"
+            exit 1
+          fi
+
+          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
             -X PATCH -f draft=false -f make_latest=true
