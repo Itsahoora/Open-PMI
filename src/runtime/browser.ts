@@ -264,8 +264,14 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
     const stored = await idbGet<StoredModel>('models', id);
     if (stored) return stored;
     const manifestResponse = await fetch(publicAsset(`models/${id}/manifest.json`));
+    if (!manifestResponse.ok) {
+      throw new RuntimeError(`model manifest request failed (${manifestResponse.status})`, this.id);
+    }
     const manifest = (await manifestResponse.json()) as Manifest;
     const artifactResponse = await fetch(publicAsset(`models/${id}/model.onnx`));
+    if (!artifactResponse.ok) {
+      throw new RuntimeError(`model artifact request failed (${artifactResponse.status})`, this.id);
+    }
     const artifact = await artifactResponse.arrayBuffer();
     return { id, manifest, artifact, origin: 'builtin' };
   }
@@ -281,7 +287,7 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
    */
   private async ort(): Promise<OrtModule> {
     if (!this.ortModule) {
-      this.ortModule = (async () => {
+      const loading = (async () => {
         const useWebgpu = await this.probeWebgpu();
         const module = useWebgpu
           ? await import('onnxruntime-web/webgpu')
@@ -289,6 +295,10 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
         module.env.wasm.wasmPaths = publicAsset('ort/');
         return module as unknown as OrtModule;
       })();
+      this.ortModule = loading.catch((error: unknown) => {
+        this.ortModule = null;
+        throw error;
+      });
     }
     return this.ortModule;
   }
@@ -297,6 +307,16 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
     const stored = await this.storedOrBuiltin(modelId);
     if (!this.sessions.has(modelId)) {
       if (stored.manifest.format === 'onnx') {
+        const expectedHash = stored.manifest.artifact?.sha256;
+        if (expectedHash) {
+          const actualHash = await sha256(new Uint8Array(stored.artifact));
+          if (actualHash !== expectedHash) {
+            throw new RuntimeError(
+              `artifact integrity check failed: manifest expects ${expectedHash}, computed ${actualHash}`,
+              this.id,
+            );
+          }
+        }
         const ort = await this.ort();
         const webgpu = await this.probeWebgpu();
         const options: Record<string, unknown> = {

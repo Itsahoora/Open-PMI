@@ -57,16 +57,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install dependencies
         run: pip install -r python/requirements.txt
       - name: Train all model artifacts and manifests
+        run: npm run train:all
+      - name: Verify all expected model artifacts were generated
         run: |
-          python python/training/train_titanic.py
-          python python/training/train_diabetes.py
-          python python/training/train_extra_models.py
+          for model in titanic diabetes iris-setosa wine-class; do
+            artifact="src-tauri/models/${model}/model.onnx"
+            if [ ! -s "$artifact" ]; then
+              echo "::error::Training did not create ${artifact}"
+              exit 1
+            fi
+          done
       - name: Validate manifests against the schema-1 contract
         run: python python/tools/validate_manifest.py --all src-tauri/models
       - name: Independent manifest/inference contract verification
