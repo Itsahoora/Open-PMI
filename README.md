@@ -1,241 +1,319 @@
-# Open-PMI
+# <img src="public/icons/pwa-maskable-512.png" width="92" align="left" /> Open-PMI
 
-**Open-PMI (Polar Observatory)** is a local-first machine learning desktop/web application for learning, experimentation, and model inspection. It combines a Tauri desktop shell, a React + TypeScript interface, a Rust inference/experiment core, and Python training pipelines for ONNX-based educational ML workflows.
+### A colorful, local-first machine learning observatory
 
-![License](https://img.shields.io/badge/license-MIT-blue.svg)
-![Tauri](https://img.shields.io/badge/Tauri-2-orange.svg)
-![React](https://img.shields.io/badge/React-18-61dafb.svg)
-![Rust](https://img.shields.io/badge/Rust-stable-000000.svg)
-![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-native%20%2B%20web-7c3aed.svg)
+**Polar Observatory** brings datasets, ONNX models, real training, experiments,
+3D exploration, diagnostics, and bilingual controls into one desktop and web workspace.
 
-> Open-PMI is designed for educational and local research use. It does not provide cloud inference, telemetry, or medical diagnosis.
+[![MIT License](https://img.shields.io/badge/license-MIT-22c55e.svg?style=for-the-badge)](LICENSE)
+[![Tauri 2](https://img.shields.io/badge/Tauri-2-ff7a1a.svg?style=for-the-badge&logo=tauri&logoColor=white)](https://tauri.app/)
+[![React](https://img.shields.io/badge/React-18-61dafb.svg?style=for-the-badge&logo=react&logoColor=1f2937)](https://react.dev/)
+[![Rust](https://img.shields.io/badge/Rust-stable-de5d24.svg?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![ONNX](https://img.shields.io/badge/ONNX_Runtime-local-7c3aed.svg?style=for-the-badge&logo=onnx&logoColor=white)](https://onnxruntime.ai/)
 
-## Overview
+<img src="public/images/polar-observatory-banner.svg" alt="Open-PMI Polar Observatory banner" width="100%">
 
-Open-PMI provides a small but real ML workstation with two bundled educational projects:
+<div align="center">
 
-- **Titanic Survival Predictor** - binary classification on the Titanic passenger dataset.
-- **Diabetes Classification Experiment** - educational classification on the Pima Indians Diabetes dataset.
+**[Download](#-quick-start)** · **[Explore the models](#-bundled-models)** · **[Architecture](#-architecture)** · **[Documentation](#-documentation-map)** · **[Contribute](CONTRIBUTING.md)**
 
-The project focuses on transparent, local ML workflows:
+</div>
 
-- models are trained by real Python/scikit-learn scripts;
-- metrics come from held-out evaluation and saved metadata;
-- inference runs locally through ONNX Runtime;
-- experiments and model metadata are stored as inspectable artifacts.
+> [!NOTE]
+> Open-PMI is for **education and local research**. Inference stays on the device.
+> No cloud inference, no intentional telemetry, and no medical diagnosis.
 
-## Key Features
+---
 
-- **Local-first desktop app** - Tauri 2 + Rust backend with a React/Vite frontend.
-- **Real training pipeline** - Python scripts train models, compute metrics, and export ONNX + manifest/metadata artifacts.
-- **Native + web runtime support** - desktop inference uses native ONNX Runtime; the web build includes ONNX Runtime Web assets.
-- **Model catalog and studio** - inspect registered models, run predictions, and review model metadata.
-- **Training Lab** - run training jobs and view real process output.
-- **Experiments and diagnostics** - track runs and inspect runtime/system status.
-- **Dataset analysis workspace** - explore bundled datasets and model-oriented analysis views.
-- **Bilingual UI** - Persian (RTL, default) and English.
-- **PWA/web build support** - the frontend can be built and previewed as a web app; service worker registration is enabled in browser builds.
+## ✨ Inside the Observatory
 
-## Architecture
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <h3>🧠 Model Studio</h3>
+      Inspect manifests, run inference, and understand model outputs.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🏋️ Training Lab</h3>
+      Launch real Python training jobs and watch progress unfold.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🧪 Experiments</h3>
+      Trace artifacts, metrics, lineage, and recorded evaluation runs.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <h3>📊 Dataset Analysis</h3>
+      Explore histograms, correlations, distributions, and datasets.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🌐 3D PCA Explorer</h3>
+      Rotate real point clouds in an interactive Three.js scene.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🧭 Diagnostics</h3>
+      Check runtime capabilities, ONNX backends, PWA and system status.
+    </td>
+  </tr>
+</table>
+
+<div align="center">
+
+`Model catalog` · `Live inference` · `ROC / PR curves` · `Confusion matrix`
+· `PCA` · `Correlations` · `RTL Persian` · `English` · `PWA` · `Themes`
+
+</div>
+
+---
+
+## 🤖 Bundled Models
+
+| Model | Task | Dataset | Hold-out accuracy | Precision | Recall | F1 | ROC AUC |
+|:--|:--|:--:|--:|--:|--:|--:|--:|
+| **Titanic Survival Predictor** | Binary classification | 891 rows | **79.89%** | 77.05% | 68.12% | 72.31% | **84.26%** |
+| **Diabetes Classification Experiment** | Binary classification | 768 rows | **75.32%** | 63.79% | 68.52% | 66.07% | **82.37%** |
+
+<table>
+  <tr>
+    <td width="50%">
+      <strong>🚢 Titanic Survival</strong><br>
+      <code>RandomForestClassifier</code><br>
+      Class, sex, age, family, fare, embarkation<br>
+      <sub>Educational classification · 8 manifest features</sub>
+    </td>
+    <td width="50%">
+      <strong>🩺 Diabetes Classification</strong><br>
+      <code>RandomForestClassifier</code><br>
+      8 clinical measurements from 768 records<br>
+      <sub>Educational only · not a diagnostic tool</sub>
+    </td>
+  </tr>
+</table>
+
+Metrics come from held-out evaluation and saved manifest metadata.
+The UI does not hardcode model performance.
+
+---
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+  UI[React + TypeScript<br/>Vite + Tailwind] --> RUNTIME{Runtime provider}
+  RUNTIME -->|Desktop| TAURI[Tauri 2 shell]
+  RUNTIME -->|Browser| WEB[ORT-Web runtime]
+
+  TAURI --> CORE[Open-PMI Core<br/>Rust contracts]
+  TAURI --> NATIVE[Native ONNX Runtime]
+  TAURI --> PYTHON[Python training jobs]
+
+  WEB --> WASM[WASM / optional WebGPU]
+  WEB --> WORKER[Browser training worker]
+
+  CORE --> MANIFEST[Manifest schema 1]
+  CORE --> EXPERIMENTS[Experiment lineage]
+  CORE --> DATASETS[CSV analysis]
+  CORE --> INTEGRITY[SHA-256 artifacts]
+
+  PYTHON --> MODELS[(ONNX + manifests)]
+  MODELS --> REGISTRY[Model registry]
+  REGISTRY --> UI
+
+  style UI fill:#7c3aed,color:#fff,stroke:#a78bfa
+  style TAURI fill:#f97316,color:#fff,stroke:#fb923c
+  style WEB fill:#06b6d4,color:#fff,stroke:#22d3ee
+  style CORE fill:#2563eb,color:#fff,stroke:#60a5fa
+  style MODELS fill:#16a34a,color:#fff,stroke:#4ade80
+```
+
+<details>
+<summary><strong>📦 Repository map</strong></summary>
 
 ```text
-crates/open-pmi-core/      Core Rust model/experiment/runtime logic
-src-tauri/                 Tauri desktop shell, commands, native runtime integration
-python/training/           Python training pipelines (Titanic, Diabetes)
-python/tools/              Manifest/verification utility scripts
-src/                       React UI, routes, runtime providers, visualization
-public/                    Static web assets, PWA manifest, bundled web models/data
-data/                      Bundled CSV datasets
-docs/                      Architecture, manifest, platform, update, and verification docs
-scripts/prepare-web.mjs    Prebuild step for web assets (ORT/models/data)
-tools/fetch_ort.py         Fetches ONNX Runtime native library for desktop platforms
+crates/open-pmi-core/       Pure-Rust contracts and experiment engine
+src-tauri/                  Tauri shell, native runtime, Python job bridge
+python/training/            Real Titanic and Diabetes training pipelines
+python/tools/               Manifest validation and inference verification
+src/                        React UI, runtime providers, charts and 3D
+public/                     PWA assets, web models, datasets and banner
+data/                       Bundled CSV datasets
+docs/                       Architecture, platforms and verification
+scripts/prepare-web.mjs     Copies static assets into the web build
+tools/fetch_ort.py          Fetches platform-native ONNX Runtime
 ```
 
-For details, see:
+</details>
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- [docs/MODEL_MANIFEST.md](docs/MODEL_MANIFEST.md)
-- [docs/PLATFORMS.md](docs/PLATFORMS.md)
-- [docs/UPDATES.md](docs/UPDATES.md)
-- [docs/VERIFICATION.md](docs/VERIFICATION.md)
+---
 
-## Workspaces
+## 🧭 Workspaces
 
-The application includes the following workspaces:
+| Workspace | What you can do |
+|:--|:--|
+| **Observatory** | See models, runtime status and recent activity |
+| **Model Catalog** | Browse registered ONNX models and manifests |
+| **Model Studio** | Run predictions and inspect model details |
+| **Training Lab** | Train models and watch real process output |
+| **Experiments** | Review runs and artifact lineage |
+| **Dataset Analysis** | Explore distributions, histograms and correlations |
+| **Diagnostics** | Inspect browser/native capabilities and runtime health |
+| **Settings** | Switch language, theme and application preferences |
 
-| Workspace | Purpose |
-|---|---|
-| Observatory | Overview of models, runtime status, and recent activity |
-| Model Catalog | Browse and manage registered models |
-| Model Studio | Run model inference and inspect model details |
-| Training Lab | Start training jobs and review logs/results |
-| Experiments | Review recorded experiment runs and lineage |
-| Dataset Analysis | Explore dataset distributions and analysis views |
-| Diagnostics | Inspect runtime, environment, and system diagnostics |
-| Settings | Language, theme, and application settings |
+The project also includes a public website (`/`, `/docs`, `/download`, `/privacy`)
+and the application routes under `/app/*`.
 
-The project also includes website routes (`/`, `/docs`, `/download`, `/privacy`) and the app routes under `/app/*`.
+---
 
-## Tech Stack
+## 🧰 Tech Stack
 
-| Layer | Technology |
-|---|---|
-| Desktop shell | Tauri 2 |
-| Backend | Rust, Tauri plugins, ONNX Runtime (`ort`) |
-| Core logic | Rust crate (`crates/open-pmi-core`) |
-| Frontend | React 18, TypeScript, Vite, Tailwind CSS |
-| Visualization/UI | Recharts, Three.js, Framer Motion, Lucide |
-| ML training | Python, scikit-learn, pandas, numpy, skl2onnx, ONNX |
-| Model artifacts | ONNX model + manifest/metadata JSON |
+| Layer | Colorful toolkit |
+|:--|:--|
+| Desktop shell | ![Tauri](https://img.shields.io/badge/Tauri-2-ff7a1a?style=flat-square) |
+| Systems | ![Rust](https://img.shields.io/badge/Rust-stable-de5d24?style=flat-square) |
+| Interface | ![React](https://img.shields.io/badge/React-18-61dafb?style=flat-square) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?style=flat-square) ![Vite](https://img.shields.io/badge/Vite-646cff?style=flat-square) |
+| Styling | ![Tailwind](https://img.shields.io/badge/Tailwind_CSS-38bdf8?style=flat-square) |
+| Visualization | ![Recharts](https://img.shields.io/badge/Recharts-ef4444?style=flat-square) ![Three.js](https://img.shields.io/badge/Three.js-111827?style=flat-square) |
+| Machine learning | ![Python](https://img.shields.io/badge/Python-3776ab?style=flat-square) ![scikit-learn](https://img.shields.io/badge/scikit--learn-f7931e?style=flat-square) |
+| Model runtime | ![ONNX](https://img.shields.io/badge/ONNX_Runtime-7c3aed?style=flat-square) |
 
-## Prerequisites
+---
 
-For local development:
+## 🚀 Quick Start
 
-- **Node.js 20.19+** (or 22.12+) and npm
-- **Rust** stable toolchain
-- **Python 3.10+** for training
-- **Tauri system prerequisites** for your platform: <https://tauri.app/start/prerequisites/>
+### Prerequisites
 
-For desktop training, install Python dependencies:
+- **Node.js 20.19+** or **22.12+**
+- **Rust stable**
+- **Python 3.10+**
+- [Tauri platform prerequisites](https://tauri.app/start/prerequisites/)
 
-```bash
-python -m pip install -r python/requirements.txt
-```
-
-If Python is not on `PATH`, set `OPEN_PMI_PYTHON` (or legacy `MINILAB_PYTHON`) to a Python executable before starting the app.
-
-## Quick Start (Desktop)
-
-Install dependencies:
+### Desktop
 
 ```bash
 npm install
 python -m pip install -r python/requirements.txt
-```
-
-Train the bundled models:
-
-```bash
 npm run train:all
-```
-
-Fetch the native ONNX Runtime library when needed (especially for Linux/macOS):
-
-```bash
 python tools/fetch_ort.py
-```
-
-Run the desktop app in development:
-
-```bash
 npm run tauri:dev
 ```
 
-Build a desktop bundle:
+<details>
+<summary><strong>Build desktop bundles</strong></summary>
 
 ```bash
 npm run tauri:build
 ```
 
-## Quick Start (Web / PWA)
+</details>
 
-Build the web app:
+### Web / PWA
 
 ```bash
 npm install
 npm run build
-```
-
-Preview the production build locally:
-
-```bash
 npm run preview
 ```
 
-Notes:
+`npm run build` prepares the web models and datasets, typechecks the
+TypeScript, and creates the production PWA. Native Tauri commands are
+available only in the desktop shell.
 
-- `npm run build` runs `scripts/prepare-web.mjs` before the Vite build.
-- The web build is intended for local preview/static hosting scenarios.
-- Native Tauri commands are only available in the desktop shell; browser mode uses the web runtime path where supported.
+---
 
-## Available Scripts
+## 🎛️ One-Command Scripts
 
-```bash
-npm run dev                # Start Vite dev server
-npm run build              # Prepare web assets, typecheck, and build
-npm run preview            # Preview the production build
-npm run test               # Run Vitest tests
-npm run tauri:dev          # Run Tauri desktop app in development
-npm run tauri:build        # Build desktop bundles
-npm run train:titanic      # Train Titanic model
-npm run train:diabetes     # Train Diabetes model
-npm run train:all          # Train both bundled models
-npm run verify:manifests   # Validate model manifests
-npm run verify:inference   # Verify manifest-driven inference
-npm run icons              # Generate app icons
-```
+| Command | Job |
+|:--|:--|
+| `npm run dev` | Vite development server |
+| `npm run build` | Prepare assets, typecheck and build |
+| `npm run preview` | Preview the production build |
+| `npm run test` | Run the Vitest suite |
+| `npm run tauri:dev` | Start the desktop app |
+| `npm run tauri:build` | Build desktop bundles |
+| `npm run train:titanic` | Train the Titanic model |
+| `npm run train:diabetes` | Train the Diabetes model |
+| `npm run train:all` | Train both bundled models |
+| `npm run verify:manifests` | Validate model manifests |
+| `npm run verify:inference` | Verify manifest inference |
 
-## Model and Data Artifacts
+---
 
-Training scripts write model artifacts under:
+## 🌈 Visuals & Interaction
 
-```text
-src-tauri/models/<project>/
-```
+Open-PMI's experience is built around actual project data:
 
-Typical outputs include:
+- **2D charts** — ROC, precision-recall, distributions and confusion matrices
+- **3D scenes** — deterministic PCA point clouds with orbit controls
+- **Themes** — Polar and Observatory modes, including localized RTL behavior
+- **Motion** — Framer Motion transitions and an ambient snowfall treatment
+- **PWA** — installable web shell with versioned offline caching
+- **Command palette** — move quickly through workspaces with `Ctrl + K`
 
-- `model.onnx`
-- `metadata.json` / manifest metadata
-- `pipeline.joblib` (training artifact)
+<p align="center">
+  <img src="public/icons/pwa-512.png" alt="Open-PMI app icon" width="180">
+</p>
 
-The UI metrics are based on saved evaluation outputs, not hardcoded values.
+---
 
-Bundled datasets are stored in `data/` and documented in [`data/README.md`](data/README.md).
+## 🔐 Privacy & Safety
 
-## Privacy and Security
+| | Local-first behavior |
+|:--|:--|
+| **Inference** | Runs locally on device or in the browser |
+| **Telemetry** | No intentional telemetry |
+| **Data** | Models, datasets and experiments stay local unless exported |
+| **Medical use** | The Diabetes model is educational only |
 
-- Inference is local.
-- No cloud inference is used by the application.
-- No telemetry is intentionally built into the app.
-- User inputs and local experiment data stay on the local machine unless the user exports/copies them.
+For security reports, read [`SECURITY.md`](SECURITY.md).
 
-For vulnerability reporting, see [`SECURITY.md`](SECURITY.md).
+---
 
-## Platform Notes
+## 🖥️ Platform Status
 
-- **Windows x64** is the primary development target in this repository.
-- Native ONNX Runtime libraries are platform-specific; see [`docs/PLATFORMS.md`](docs/PLATFORMS.md).
-- Tauri updater configuration exists but is intentionally inert until release signing/endpoints are configured (see [`docs/UPDATES.md`](docs/UPDATES.md)).
+| Platform | Native runtime | Web | Installer | Status |
+|:--|:--|:--:|:--|:--|
+| Windows 10/11 x64 | Bundled DLL | ✔ | MSI / NSIS | **Primary** |
+| Linux x64 | `fetch_ort.py` | ✔ | DEB / AppImage | Buildable, unverified |
+| macOS ARM64 | `fetch_ort.py` | ✔ | DMG | Buildable, unverified |
+| Modern PWA browser | ONNX Runtime Web | ✔ | Installable | Browser-verified |
 
-## Verification and Known Limitations
+See [`docs/PLATFORMS.md`](docs/PLATFORMS.md) for the honest verification matrix.
 
-Verified in this workspace for the current release-prep pass:
+---
 
-- `npm install`
-- `npm run build`
-- `npm run test`
-- `cargo check` (in `src-tauri`)
+## 📚 Documentation Map
 
-Known limitations:
+| Document | Purpose |
+|:--|:--|
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System layers and request flows |
+| [`docs/MODEL_MANIFEST.md`](docs/MODEL_MANIFEST.md) | ONNX manifest contract |
+| [`docs/PLATFORMS.md`](docs/PLATFORMS.md) | Platform compatibility |
+| [`docs/VERIFICATION.md`](docs/VERIFICATION.md) | Executed checks and known blockers |
+| [`docs/UPDATES.md`](docs/UPDATES.md) | Desktop and PWA update design |
+| [`data/README.md`](data/README.md) | Bundled dataset provenance |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Development and contribution guide |
 
-- **Packaged desktop training path** is not end-to-end verified on a clean installed build. Development training flows are verified; validate packaged training before claiming installer parity.
-- Full Tauri packaging and platform-specific installers were not fully verified in this pass.
-- Non-Windows native runtime bundles should be treated as unverified unless tested on target hardware.
-- A full native-window smoke test was not exhaustively completed in this pass.
+---
 
-See [`docs/VERIFICATION.md`](docs/VERIFICATION.md) for verification details.
+## 🤝 Contributing
 
-## Contributing
+Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md),
+open an issue or pull request, and keep the project's provenance rules intact:
 
-Contributions are welcome. Please read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request.
+- [ ] No fake metrics or simulated inference
+- [ ] No cloud inference or intentional telemetry
+- [ ] No claiming medical validity
+- [ ] Preserve dataset and model provenance
 
-## License
+---
 
-This project is licensed under the MIT License. See [`LICENSE`](LICENSE).
+<div align="center">
 
-Third-party notices:
+**Open-PMI — observe locally, experiment openly.**
 
-- ONNX Runtime binaries/notices in `src-tauri/runtime/` are distributed under their upstream licenses.
-- Dataset provenance is documented in [`data/README.md`](data/README.md).
+[![Open issues](https://img.shields.io/github/issues/Itsahoora/Open-PMI?style=for-the-badge&color=f97316)](https://github.com/Itsahoora/Open-PMI/issues)
+[![GitHub stars](https://img.shields.io/github/stars/Itsahoora/Open-PMI?style=for-the-badge&color=facc15)](https://github.com/Itsahoora/Open-PMI/stargazers)
+[![License: MIT](https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge)](LICENSE)
+
+</div>
