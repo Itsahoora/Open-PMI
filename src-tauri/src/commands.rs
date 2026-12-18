@@ -348,7 +348,12 @@ pub fn diagnostics(state: State<'_, AppState>) -> Result<crate::diagnostics::Dia
 /// Read a bundled dataset CSV as text (for the Dataset Observatory).
 #[tauri::command]
 pub fn read_dataset(state: State<'_, AppState>, name: String) -> Result<DatasetText, String> {
-    let allowed = ["titanic.csv", "diabetes.csv"];
+    let allowed = [
+        "titanic.csv",
+        "diabetes.csv",
+        "iris-setosa.csv",
+        "wine-class.csv",
+    ];
     if !allowed.contains(&name.as_str()) {
         return Err(format!(
             "dataset '{name}' is not bundled; available: {}",

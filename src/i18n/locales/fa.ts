@@ -77,6 +77,9 @@ export const fa: Record<TranslationKey, string> = {
   'nav.settings.hint': 'ظاهر، زبان و به‌روزرسانی',
   'nav.enterApp': 'ورود به رصدخانه',
   'nav.backToSite': 'بازگشت به وب‌سایت',
+  'nav.expandSidebar': 'باز کردن نوار کناری',
+  'nav.collapseSidebar': 'جمع کردن نوار کناری',
+  'nav.sidebar': 'نوار کناری',
 
   // محیط اجرا
   'runtime.desktop': 'محیط دسکتاپ',

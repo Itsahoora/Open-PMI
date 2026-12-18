@@ -74,6 +74,9 @@ export const en = {
   'nav.settings.hint': 'Appearance, language, updates',
   'nav.enterApp': 'Enter the Observatory',
   'nav.backToSite': 'Back to website',
+  'nav.expandSidebar': 'Expand sidebar',
+  'nav.collapseSidebar': 'Collapse sidebar',
+  'nav.sidebar': 'Sidebar',
 
   // Runtime
   'runtime.desktop': 'Desktop runtime',

@@ -39,8 +39,9 @@ import {
   type RawTensorLike,
 } from './models';
 import { RuntimeError, type ImportPayload, type RuntimeProvider, type TrainingEvent, type UpdateCheckResult } from './types';
+import { publicAsset } from './public-asset';
 
-const BUILTIN_MODELS = ['titanic', 'diabetes'] as const;
+const BUILTIN_MODELS = ['titanic', 'diabetes', 'iris-setosa', 'wine-class'] as const;
 const MAX_RESIDENT_SESSIONS = 4;
 const EXPERIMENTS_KEY = 'open-pmi-polar-experiments';
 
@@ -211,10 +212,10 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
     // Built-in models served from /models/<id>/.
     for (const id of BUILTIN_MODELS) {
       try {
-        const manifestResponse = await fetch(`/models/${id}/manifest.json`);
+        const manifestResponse = await fetch(publicAsset(`models/${id}/manifest.json`));
         if (!manifestResponse.ok) continue;
         const manifest = (await manifestResponse.json()) as Manifest;
-        const artifactResponse = await fetch(`/models/${id}/model.onnx`, { method: 'HEAD' });
+        const artifactResponse = await fetch(publicAsset(`models/${id}/model.onnx`), { method: 'HEAD' });
         if (!artifactResponse.ok) {
           entries.push(this.brokenEntry(manifest, `artifact models/${id}/model.onnx is unavailable`, 'builtin'));
           continue;
@@ -262,9 +263,9 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
   private async storedOrBuiltin(id: string): Promise<StoredModel> {
     const stored = await idbGet<StoredModel>('models', id);
     if (stored) return stored;
-    const manifestResponse = await fetch(`/models/${id}/manifest.json`);
+    const manifestResponse = await fetch(publicAsset(`models/${id}/manifest.json`));
     const manifest = (await manifestResponse.json()) as Manifest;
-    const artifactResponse = await fetch(`/models/${id}/model.onnx`);
+    const artifactResponse = await fetch(publicAsset(`models/${id}/model.onnx`));
     const artifact = await artifactResponse.arrayBuffer();
     return { id, manifest, artifact, origin: 'builtin' };
   }
@@ -285,7 +286,7 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
         const module = useWebgpu
           ? await import('onnxruntime-web/webgpu')
           : await import('onnxruntime-web/wasm');
-        module.env.wasm.wasmPaths = '/ort/';
+        module.env.wasm.wasmPaths = publicAsset('ort/');
         return module as unknown as OrtModule;
       })();
     }
@@ -362,7 +363,7 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
         legacy: false,
       };
     }
-    const manifestResponse = await fetch(`/models/${modelId}/manifest.json`);
+    const manifestResponse = await fetch(publicAsset(`models/${modelId}/manifest.json`));
     const manifest = (await manifestResponse.json()) as Manifest;
     return {
       manifest,
@@ -490,7 +491,7 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
     if (!csvRef) {
       throw new RuntimeError('this model does not reference an evaluation dataset', this.id);
     }
-    const response = await fetch(`/data/${csvRef.file}`);
+    const response = await fetch(publicAsset(`data/${csvRef.file}`));
     if (!response.ok) {
       throw new RuntimeError(`dataset ${csvRef.file} is unavailable in the browser bundle`, this.id);
     }
@@ -702,7 +703,7 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
 
     // The browser trainer trains logistic regression on the named dataset.
     const datasetFile = spec.dataset;
-    const response = await fetch(`/data/${datasetFile}`);
+    const response = await fetch(publicAsset(`data/${datasetFile}`));
     if (!response.ok) {
       job.status = 'failed';
       job.error = `dataset ${datasetFile} is unavailable`;
@@ -1018,9 +1019,9 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
         mechanism: 'IndexedDB (models) + localStorage (experiments, settings)',
       },
       datasets: await Promise.all(
-        ['titanic.csv', 'diabetes.csv'].map(async (name) => {
+        ['titanic.csv', 'diabetes.csv', 'iris-setosa.csv', 'wine-class.csv'].map(async (name) => {
           try {
-            const response = await fetch(`/data/${name}`, { method: 'HEAD' });
+            const response = await fetch(publicAsset(`data/${name}`), { method: 'HEAD' });
             return { name, available: response.ok, bytes: Number(response.headers.get('content-length') ?? 0) || null };
           } catch {
             return { name, available: false, bytes: null };
@@ -1037,7 +1038,7 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
 
   async checkApplicationUpdate(): Promise<UpdateCheckResult> {
     try {
-      const response = await fetch('/build-info.json', { cache: 'no-store' });
+      const response = await fetch(publicAsset('build-info.json'), { cache: 'no-store' });
       if (!response.ok) return { available: false };
       const info = (await response.json()) as { version: string; built_at: string };
       const registered = await navigator.serviceWorker?.getRegistration();
@@ -1074,11 +1075,11 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
   /* ---------------- datasets ---------------- */
 
   async readDataset(name: string): Promise<string> {
-    const allowed = ['titanic.csv', 'diabetes.csv'];
+    const allowed = ['titanic.csv', 'diabetes.csv', 'iris-setosa.csv', 'wine-class.csv'];
     if (!allowed.includes(name)) {
       throw new RuntimeError(`dataset '${name}' is not bundled; available: ${allowed.join(', ')}`, this.id);
     }
-    const response = await fetch(`/data/${name}`);
+    const response = await fetch(publicAsset(`data/${name}`));
     if (!response.ok) {
       throw new RuntimeError(`dataset ${name} is unavailable`, this.id);
     }

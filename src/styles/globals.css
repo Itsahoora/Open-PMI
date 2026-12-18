@@ -26,8 +26,8 @@
   --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, ui-monospace, monospace;
 
   /* Radii — instrument geometry: calmer corners, precise feel */
-  --radius-panel: 14px;
-  --radius-control: 8px;
+  --radius-panel: 18px;
+  --radius-control: 10px;
   --radius-small: 5px;
 
   /* Motion */
@@ -236,6 +236,8 @@ body {
 #root {
   height: 100vh;
   height: 100dvh;
+  position: relative;
+  isolation: isolate;
 }
 
 ::selection {
@@ -259,7 +261,7 @@ body {
   inset: 0;
   background:
     linear-gradient(180deg, rgb(var(--bg-canvas)) 0%, rgb(var(--bg-deep)) 100%);
-  z-index: -3;
+  z-index: -1;
 }
 
 .polar-canvas::before {
@@ -295,7 +297,7 @@ body {
 .polar-snow {
   position: fixed;
   inset: 0;
-  z-index: -2;
+  z-index: 0;
   pointer-events: none;
   opacity: var(--snow-alpha);
   transition: opacity var(--dur-slow) var(--ease-glass);
@@ -532,6 +534,32 @@ body {
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
   border-inline-end: 1px solid rgb(var(--glass-border) / var(--glass-border-alpha));
   z-index: 20;
+  transition: width 260ms var(--ease-glass), padding 260ms var(--ease-glass);
+}
+
+.instrument-rail.expanded {
+  width: 224px;
+  align-items: stretch;
+  padding: 0.7rem 0.75rem;
+}
+
+.rail-brand {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  color: rgb(var(--text-primary));
+  font-size: 0.9rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.instrument-rail.expanded .rail-brand {
+  width: 100%;
+  justify-content: flex-start;
+  padding-inline: 0.75rem;
 }
 
 .rail-item {
@@ -546,6 +574,29 @@ body {
   border: 1px solid transparent;
   transition: color var(--dur-fast) var(--ease-glass),
     background var(--dur-fast) var(--ease-glass), border-color var(--dur-fast) var(--ease-glass);
+}
+
+.instrument-rail.expanded .rail-item {
+  width: 100%;
+  justify-content: flex-start;
+  display: flex;
+  gap: 0.75rem;
+  padding-inline: 0.75rem;
+  text-align: start;
+}
+
+.rail-label {
+  display: none;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.instrument-rail.expanded .rail-label {
+  display: inline;
+}
+
+.instrument-rail.expanded .rail-tooltip {
+  display: none;
 }
 
 .rail-item:hover {
@@ -1025,6 +1076,8 @@ body {
   overflow-y: auto;
   height: 100vh;
   height: 100dvh;
+  position: relative;
+  z-index: 1;
 }
 
 .site-hero {
@@ -1065,10 +1118,19 @@ body {
 }
 
 .site-footer {
+  position: relative;
+  background: rgb(var(--bg-deep) / 0.28);
+  backdrop-filter: blur(calc(var(--glass-blur) * 0.7));
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.7));
   border-top: 1px solid rgb(var(--glass-border) / var(--glass-border-alpha));
   padding: 1.4rem clamp(1.2rem, 5vw, 4rem);
   color: rgb(var(--text-muted));
   font-size: 0.78rem;
+}
+
+.workstation {
+  position: relative;
+  z-index: 1;
 }
 
 /* Browser frame around the live app preview on the website */

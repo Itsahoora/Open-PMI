@@ -26,6 +26,8 @@ jobs:
       - run: npm ci
       - run: npm run test
       - run: npm run build
+        env:
+          POLAR_BASE_PATH: /Open-PMI/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

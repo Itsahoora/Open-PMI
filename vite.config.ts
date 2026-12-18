@@ -15,7 +15,7 @@ import { version } from './package.json';
  * The hash changes with any asset change, so deployed updates are
  * detectable even when the semver number does not move.
  */
-function pwaShellPlugin() {
+function pwaShellPlugin(baseUrl: string) {
   return {
     name: 'polar-pwa-shell',
     apply: 'build' as const,
@@ -52,19 +52,19 @@ function pwaShellPlugin() {
 
       const precache = JSON.stringify(
         files
-          .map((file) => `/${file}`)
           // Large artifacts (ONNX models, ORT WASM binaries, ~30MB) are NOT
           // precached — the shell stays light. The fetch handler caches
           // them on first use, so offline access works after the first run.
           .filter((file) => {
             if (file.endsWith('.wasm') || file.endsWith('.onnx')) return false;
-            if (file.startsWith('/data/') || file.startsWith('/models/') || file.startsWith('/ort/')) return false;
+            if (file.startsWith('data/') || file.startsWith('models/') || file.startsWith('ort/')) return false;
             try {
-              return statSync(path.join(dist, file.slice(1))).size < 4 * 1024 * 1024;
+              return statSync(path.join(dist, file)).size < 4 * 1024 * 1024;
             } catch {
               return false;
             }
-          }),
+          })
+          .map((file) => `${baseUrl}${file}`),
       );
       const sw = `/*
  * Open-PMI Polar Observatory — generated service worker.
@@ -79,6 +79,7 @@ function pwaShellPlugin() {
  */
 const VERSION = '${version}-${contentHash}';
 const CACHE = \`open-pmi-shell-\${VERSION}\`;
+const BASE = '${baseUrl}';
 const PRECACHE = ${precache};
 
 self.addEventListener('install', (event) => {
@@ -103,7 +104,7 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/data/') || url.pathname.startsWith('/models/') || url.pathname.startsWith('/ort/') || url.pathname.includes('.wasm')) {
+  if (url.pathname.startsWith(BASE + 'data/') || url.pathname.startsWith(BASE + 'models/') || url.pathname.startsWith(BASE + 'ort/') || url.pathname.includes('.wasm')) {
     // Large artifacts: cache-first, stale-while-revalidate in the background.
     event.respondWith(
       caches.open(CACHE).then(async (cache) => {
@@ -122,12 +123,12 @@ self.addEventListener('fetch', (event) => {
       fetch(request)
         .then((response) => {
           const cache = caches.open(CACHE).then((cache) => {
-            cache.put('/index.html', response.clone());
+            cache.put(BASE + 'index.html', response.clone());
             return response;
           });
           return cache;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() => caches.match(BASE + 'index.html'))
     );
     return;
   }
@@ -160,11 +161,14 @@ self.addEventListener('message', (event) => {
   };
 }
 
-export default defineConfig(({ mode }) => ({
-  base: '/Open-PMI/',
+export default defineConfig(({ mode }) => {
+  const configuredBase = process.env.POLAR_BASE_PATH ?? '/';
+  const baseUrl = `/${configuredBase.split('/').filter(Boolean).join('/')}${configuredBase === '/' ? '' : '/'}`;
+  return {
+  base: baseUrl,
   plugins: [
     react(),
-    pwaShellPlugin(),
+    pwaShellPlugin(baseUrl),
     mode === 'analyze' &&
       visualizer({
         filename: 'dist/stats.html',
@@ -240,4 +244,5 @@ export default defineConfig(({ mode }) => ({
   esbuild: {
     logOverride: { 'this-is-undefined-in-esm': 'silent' },
   },
-}));
+  };
+});

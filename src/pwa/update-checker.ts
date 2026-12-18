@@ -6,6 +6,7 @@
  */
 
 import { versionInfo } from './version';
+import { publicAsset } from '../runtime/public-asset';
 
 export interface UpdateInfo {
   available: boolean;
@@ -15,7 +16,7 @@ export interface UpdateInfo {
 
 export async function checkUpdate(): Promise<UpdateInfo> {
   try {
-    const response = await fetch('/build-info.json', { cache: 'no-store' });
+    const response = await fetch(publicAsset('build-info.json'), { cache: 'no-store' });
     if (!response.ok) return { available: false };
     const info = (await response.json()) as { version: string; hash: string; built_at: string };
     if (info.hash && info.hash !== versionInfo.hash) {

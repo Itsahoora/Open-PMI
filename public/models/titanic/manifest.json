@@ -7,7 +7,7 @@
   "author": "Open-PMI training pipeline",
   "framework": {
     "name": "scikit-learn",
-    "version": "1.5.2"
+    "version": "1.10.0"
   },
   "format": "onnx",
   "task": "binary_classification",
@@ -221,19 +221,19 @@
     "threshold": 0.5
   },
   "metrics": {
-    "accuracy": 0.7988826815642458,
-    "precision": 0.7704918032786885,
-    "recall": 0.6811594202898551,
-    "f1_score": 0.7230769230769231,
-    "roc_auc": 0.8425559947299077,
+    "accuracy": 0.8044692737430168,
+    "precision": 0.7428571428571429,
+    "recall": 0.7536231884057971,
+    "f1_score": 0.7482014388489209,
+    "roc_auc": 0.8465085638998682,
     "confusion_matrix": [
       [
-        96,
-        14
+        92,
+        18
       ],
       [
-        22,
-        47
+        17,
+        52
       ]
     ]
   },
@@ -258,8 +258,8 @@
   },
   "artifact": {
     "path": "model.onnx",
-    "sha256": "fdd9ba632be09de3fed0602e1fb300a6cc603d850e1629a25ae50b9bd048af1c",
-    "size_bytes": 622035
+    "sha256": "ff12ea72fef5a9e832e94ce23836bd4e9ef9a43639518001baae1d16e5c1efa8",
+    "size_bytes": 592262
   },
   "runtime": {
     "backend": "onnxruntime",
@@ -283,5 +283,5 @@
   },
   "limitations": "Trained on a single historical passenger manifest; probabilities are not causal estimates and the model must not be used outside education.",
   "disclaimer": null,
-  "training_date": "2026-12-18T18:27:10.273167Z"
+  "training_date": "2026-12-18T21:17:33.029824Z"
 }

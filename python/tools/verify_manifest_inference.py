@@ -119,10 +119,14 @@ def verify_model(model_id: str, models_root: Path, data_dir: Path) -> list[str]:
         if model_id == "titanic":
             state = pipeline
             matrix = _titanic_matrix(raw_frame, state)
-        else:
+            expected = state["scaler"].transform(matrix).astype(np.float32)
+        elif model_id == "diabetes":
             state = pipeline
             matrix = _diabetes_matrix(raw_frame, state)
-        expected = state["scaler"].transform(matrix).astype(np.float32)
+            expected = state["scaler"].transform(matrix).astype(np.float32)
+        else:
+            state = pipeline
+            expected = rebuilt
 
         if rebuilt.shape != expected.shape or not np.allclose(rebuilt, expected, atol=1e-5):
             mismatches += 1

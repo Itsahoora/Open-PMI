@@ -47,18 +47,18 @@ export function Snowfall() {
       canvas.height = Math.floor(innerHeight * dpr);
       canvas.style.width = `${innerWidth}px`;
       canvas.style.height = `${innerHeight}px`;
-      const target = Math.min(110, Math.floor((innerWidth * innerHeight) / 22000));
+      const target = Math.min(260, Math.floor((innerWidth * innerHeight) / 9500));
       flakes = Array.from({ length: target }, () => spawn(innerWidth, innerHeight));
     };
 
     const spawn = (width: number, height: number): Flake => ({
       x: Math.random() * width,
       y: Math.random() * height,
-      radius: 0.6 + Math.random() * 1.8,
-      speed: 0.35 + Math.random() * 0.85,
-      drift: 0.2 + Math.random() * 0.6,
+      radius: 0.8 + Math.random() * 2.2,
+      speed: 0.45 + Math.random() * 1.1,
+      drift: 0.25 + Math.random() * 0.75,
       phase: Math.random() * Math.PI * 2,
-      opacity: 0.25 + Math.random() * 0.45,
+      opacity: 0.3 + Math.random() * 0.5,
     });
 
     const render = () => {

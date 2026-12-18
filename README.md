@@ -71,8 +71,10 @@
 
 | Model | Task | Dataset | Hold-out accuracy | Precision | Recall | F1 | ROC AUC |
 |:--|:--|:--:|--:|--:|--:|--:|--:|
-| **Titanic Survival Predictor** | Binary classification | 891 rows | **79.89%** | 77.05% | 68.12% | 72.31% | **84.26%** |
-| **Diabetes Classification Experiment** | Binary classification | 768 rows | **75.32%** | 63.79% | 68.52% | 66.07% | **82.37%** |
+| **Titanic Survival Predictor** | Binary classification | 891 rows | **80.45%** | 74.29% | 75.36% | 74.82% | **84.65%** |
+| **Diabetes Classification Experiment** | Binary classification | 768 rows | **74.68%** | 61.19% | 75.93% | 67.77% | **82.19%** |
+| **Iris Setosa Predictor** | Binary classification | 150 rows | **100.00%** | 100.00% | 100.00% | 100.00% | **100.00%** |
+| **Wine Class Predictor** | Binary classification | 178 rows | **94.44%** | 91.67% | 91.67% | 91.67% | **99.65%** |
 
 <table>
   <tr>
@@ -88,11 +90,27 @@
       8 clinical measurements from 768 records<br>
       <sub>Educational only · not a diagnostic tool</sub>
     </td>
+    <td width="50%">
+      <strong>🌼 Iris Setosa Predictor</strong><br>
+      <code>RandomForestClassifier</code><br>
+      Four flower measurements · Setosa vs. other species<br>
+      <sub>Public scikit-learn dataset · model is served with the web app</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <strong>🍇 Wine Class Predictor</strong><br>
+      <code>RandomForestClassifier</code><br>
+      13 chemical measurements · class 0 vs. other classes<br>
+      <sub>UCI Wine recognition dataset · model is served with the web app</sub>
+    </td>
   </tr>
 </table>
 
 Metrics come from held-out evaluation and saved manifest metadata.
-The UI does not hardcode model performance.
+The UI does not hardcode model performance. The Iris and Wine ONNX
+artifacts are served from the public web bundle and can be used in the
+same local predictor flow as the original models.
 
 ---
 

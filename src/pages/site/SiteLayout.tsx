@@ -8,6 +8,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom';
 import { Snowflake, Github, ArrowRight, ShieldCheck, Cpu, Layers, Boxes, FlaskConical, Download, Globe2, FileText } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { isTauriEnvironment } from '../../runtime/detect';
+import { publicAsset } from '../../runtime/public-asset';
 
 export function SiteLayout() {
   const { t } = useI18n();
@@ -39,7 +40,7 @@ export function SiteLayout() {
       <div className="px-[clamp(1.2rem,5vw,4rem)] pt-6">
         <div className="max-w-[1120px] mx-auto">
           <img
-            src="/images/polar-observatory-banner.svg"
+            src={publicAsset('images/polar-observatory-banner.svg')}
             alt="Open-PMI Polar Observatory — A Next-Generation Machine Learning Research Environment"
             className="w-full h-auto block rounded-panel border border-polar-border shadow-2xl"
           />
@@ -120,7 +121,9 @@ export function SiteHome() {
             <span className="browser-chrome-dot" />
             <span className="browser-chrome-dot" />
             <span className="browser-chrome-url">
-              {typeof window !== 'undefined' ? `${window.location.origin}/app` : '/app'}
+              {typeof window !== 'undefined'
+                ? `${window.location.origin}${publicAsset('')}#/app`
+                : `${publicAsset('')}#/app`}
             </span>
             <Link
               to="/app"
@@ -131,7 +134,7 @@ export function SiteHome() {
             </Link>
           </div>
           <iframe
-            src="/app"
+            src={`${publicAsset('')}#/app`}
             title={t('site.preview.title')}
             className="w-full h-[560px] block border-0 bg-transparent"
             loading="lazy"

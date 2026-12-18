@@ -94,6 +94,7 @@ export function ModelStudioPage() {
     if (loaded) return true;
     try {
       await provider.loadModel(manifest.id);
+      await refreshRegistry();
       return true;
     } catch (error) {
       toast({ title: t('toast.modelLoadFailed'), body: String(error), variant: 'error' });
@@ -210,11 +211,10 @@ export function ModelStudioPage() {
                 }
               />
             ))}
-            <GlassButton variant="primary" disabled={running || !loaded} onClick={() => void run()}>
+            <GlassButton variant="primary" disabled={running} onClick={() => void run()}>
               <Play size={14} />
               {running ? t('studio.running') : t('studio.run')}
             </GlassButton>
-            {!loaded && <p className="text-xs text-polar-warning">{t('studio.loadFirst')}</p>}
           </div>
 
           {result && (
@@ -336,7 +336,7 @@ export function ModelStudioPage() {
         >
           <p className="text-xs text-polar-muted mb-3">{t('studio.evaluateHint')}</p>
           {evalError && <div className="glass-2 p-3 text-xs text-polar-danger mb-3">{evalError}</div>}
-          {!evaluation && !evalError && (
+          {!evaluation && !evalError && !loaded && (
             <div className="empty-state py-8">
               <p className="text-xs text-polar-muted">{t('studio.notLoaded')}</p>
             </div>

@@ -1,12 +1,11 @@
 name: Release
 
-# Produces signed, installable desktop updates plus the versioned web app.
-# The signing private key lives ONLY in repository secrets:
-#   TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-# See docs/UPDATES.md for key generation and channel configuration.
+# Produces Windows, Linux and macOS installers plus the versioned web app.
+# Signed in-app updater bundles remain disabled until repository keys are configured.
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -17,9 +16,23 @@ jobs:
   web:
     name: Web application (PWA)
     runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.release-tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Choose release tag
+        id: release-tag
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            VERSION="$(node -p "require('./package.json').version")"
+            TAG="v${VERSION}-build-${GITHUB_RUN_NUMBER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm run test
       - name: Build web app with trained baseline models
@@ -56,6 +69,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
+        with:
+          node-version: 20
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -75,21 +90,29 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-      - name: Build signed update bundle
+      - name: Build desktop installers
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: 'Open-PMI ${{ github.ref_name }} — Polar Observatory'
-          releaseBody: 'See the assets for installers and the signed update bundle. The web app is also deployed from this release.'
+          tagName: ${{ needs.web.outputs.release_tag }}
+          releaseName: 'Open-PMI ${{ needs.web.outputs.release_tag }} — Polar Observatory'
+          releaseBody: 'See the assets for Windows, Linux and macOS installers. The web app is also deployed from this release.'
           releaseDraft: true
           prerelease: false
-          includeUpdaterJson: true
-          updaterJsonPreferNsis: true
+          includeUpdaterJson: false
           args: ${{ matrix.args }}
-      - name: Note on updater endpoints
+  publish:
+    name: Publish complete release
+    needs: [web, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish after all platform bundles are attached
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.web.outputs.release_tag }}
         run: |
-          echo "Release created. Configure plugins.updater.endpoints in src-tauri/tauri.conf.json to point at the latest.json of this release to enable in-app updates."
+          gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" \
+            -X PATCH -f draft=false -f make_latest=true

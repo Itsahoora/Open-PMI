@@ -41,10 +41,19 @@ infrastructure yet.
 
 ### Release pipeline
 
-`.github/workflows/release.yml` builds per-target artifacts, downloads
-the per-platform ONNX Runtime (`python tools/fetch_ort.py`), signs with
-the CI secret, produces `latest.json` manifests and attaches everything
-to a GitHub Release. Endpoints may point at those releases.
+`.github/workflows/release.yml` runs for every push to `main`, version
+tag (`v*`) or manual dispatch. It builds Windows, Linux and macOS
+artifacts, downloads each platform's ONNX Runtime, and publishes the
+GitHub Release only after all platform jobs finish. Main-branch builds
+use unique tags in the form `v<package-version>-build-<run-number>`.
+These releases publish installers without requiring private signing
+secrets. Signed in-app updater bundles remain disabled until a public
+key, endpoints and repository signing secrets are configured.
+
+The Pages build sets `POLAR_BASE_PATH=/Open-PMI/`. Runtime assets,
+datasets and service-worker URLs resolve against that base so the app
+works at the repository's GitHub Pages subpath as well as root-hosted
+local and desktop builds.
 
 ## 2. Web application (PWA shell)
 

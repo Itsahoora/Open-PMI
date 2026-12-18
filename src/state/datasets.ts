@@ -35,7 +35,7 @@ export interface DatasetBundle {
   };
 }
 
-export const BUNDLED_DATASETS = ['titanic.csv', 'diabetes.csv'] as const;
+export const BUNDLED_DATASETS = ['titanic.csv', 'diabetes.csv', 'iris-setosa.csv', 'wine-class.csv'] as const;
 
 function detectTarget(columns: string[]): string | null {
   const normalized = columns.map((column) => column.toLowerCase());

@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "id": "iris-setosa",
+  "name": "Iris Setosa Predictor",
+  "description": "Classifies whether an Iris flower is Setosa from four measured sepal and petal dimensions.",
+  "version": "1.0.0",
+  "author": "Open-PMI training pipeline",
+  "framework": {
+    "name": "scikit-learn",
+    "version": "1.10.0"
+  },
+  "format": "onnx",
+  "task": "binary_classification",
+  "tags": [
+    "classification",
+    "education",
+    "iris",
+    "tabular"
+  ],
+  "dataset": {
+    "id": "iris-setosa",
+    "name": "Iris dataset",
+    "source": "scikit-learn bundled dataset; originally published by R. A. Fisher (1936)",
+    "samples": 150,
+    "target": "target",
+    "description": "Educational one-versus-rest classification over 150 public records.",
+    "csv": {
+      "file": "iris-setosa.csv",
+      "target_column": "target"
+    }
+  },
+  "inputs": [
+    {
+      "name": "sepal_length_cm",
+      "label": "sepal length (cm)",
+      "kind": "float",
+      "required": true,
+      "min": 4.300000190734863,
+      "max": 7.900000095367432,
+      "default": 5.8433332443237305
+    },
+    {
+      "name": "sepal_width_cm",
+      "label": "sepal width (cm)",
+      "kind": "float",
+      "required": true,
+      "min": 2.0,
+      "max": 4.400000095367432,
+      "default": 3.057333469390869
+    },
+    {
+      "name": "petal_length_cm",
+      "label": "petal length (cm)",
+      "kind": "float",
+      "required": true,
+      "min": 1.0,
+      "max": 6.900000095367432,
+      "default": 3.758000135421753
+    },
+    {
+      "name": "petal_width_cm",
+      "label": "petal width (cm)",
+      "kind": "float",
+      "required": true,
+      "min": 0.10000000149011612,
+      "max": 2.5,
+      "default": 1.1993333101272583
+    }
+  ],
+  "features": [
+    {
+      "name": "sepal_length_cm",
+      "source": "sepal_length_cm",
+      "encoding": "identity"
+    },
+    {
+      "name": "sepal_width_cm",
+      "source": "sepal_width_cm",
+      "encoding": "identity"
+    },
+    {
+      "name": "petal_length_cm",
+      "source": "petal_length_cm",
+      "encoding": "identity"
+    },
+    {
+      "name": "petal_width_cm",
+      "source": "petal_width_cm",
+      "encoding": "identity"
+    }
+  ],
+  "outputs": {
+    "kind": "binary_probability",
+    "positive_index": 1,
+    "threshold": 0.5
+  },
+  "metrics": {
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1_score": 1.0,
+    "roc_auc": 1.0,
+    "confusion_matrix": [
+      [
+        20,
+        0
+      ],
+      [
+        0,
+        10
+      ]
+    ]
+  },
+  "training": {
+    "algorithm": "RandomForestClassifier",
+    "n_estimators": 120,
+    "max_depth": 8,
+    "class_weight": "balanced",
+    "random_seed": 42,
+    "test_size": 0.2,
+    "preprocessing": "none; raw numeric features"
+  },
+  "artifact": {
+    "path": "model.onnx",
+    "sha256": "d1e9d72897254787cead088dfa428ce5b36d3ec07915a1482fd8bee09b051fdb",
+    "size_bytes": 18596
+  },
+  "runtime": {
+    "backend": "onnxruntime",
+    "opset": 12,
+    "input": {
+      "name": "float_input",
+      "dtype": "float32",
+      "shape": [
+        -1,
+        4
+      ]
+    }
+  },
+  "class_labels": {
+    "map": {
+      "0": "Not Setosa",
+      "1": "Setosa"
+    },
+    "positive": "Setosa",
+    "negative": "Not Setosa"
+  },
+  "limitations": "Educational benchmark trained on a small public dataset; not suitable for consequential decisions.",
+  "disclaimer": null,
+  "training_date": "2026-12-18T21:19:46.479970+00:00"
+}

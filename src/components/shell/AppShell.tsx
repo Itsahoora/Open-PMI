@@ -21,6 +21,8 @@ import {
   Command,
   Cpu,
   HardDrive,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { useRuntime } from '../../runtime/context';
@@ -53,6 +55,9 @@ export function AppShell() {
   const { theme } = useTheme();
   const location = useLocation();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = useState(
+    () => localStorage.getItem('open-pmi-sidebar') === 'expanded',
+  );
 
   // Global shortcut: Ctrl/Cmd + K — works inside inputs too.
   useEffect(() => {
@@ -68,6 +73,10 @@ export function AppShell() {
 
   const openPalette = useCallback(() => setPaletteOpen(true), []);
 
+  useEffect(() => {
+    localStorage.setItem('open-pmi-sidebar', sidebarExpanded ? 'expanded' : 'collapsed');
+  }, [sidebarExpanded]);
+
   const loadedCount = registry.filter((entry) => entry.status === 'loaded').length;
   const runningJobs = jobs.filter(
     (job) => job.status === 'running' || job.status === 'queued',
@@ -76,10 +85,22 @@ export function AppShell() {
 
   return (
     <div className="workstation" dir={dir}>
-      <nav className="instrument-rail" aria-label={t('nav.observatory')}>
-        <div className="rail-item mb-1 pointer-events-none" title={t('app.name')}>
+      <nav className={`instrument-rail${sidebarExpanded ? ' expanded' : ''}`} aria-label={t('nav.observatory')}>
+        <div className="rail-brand mb-1" title={t('app.name')}>
           <Snowflake size={19} className="text-polar-accent-strong" />
+          {sidebarExpanded && <span>Open-PMI</span>}
         </div>
+        <button
+          type="button"
+          className="rail-item rail-toggle"
+          onClick={() => setSidebarExpanded((expanded) => !expanded)}
+          aria-label={t(sidebarExpanded ? 'nav.collapseSidebar' : 'nav.expandSidebar')}
+          aria-expanded={sidebarExpanded}
+          title={t(sidebarExpanded ? 'nav.collapseSidebar' : 'nav.expandSidebar')}
+        >
+          {sidebarExpanded ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+          <span className="rail-label" aria-hidden="true">{t('nav.sidebar')}</span>
+        </button>
         {destinations.map((destination) => {
           const Icon = destination.icon;
           return (
@@ -92,6 +113,7 @@ export function AppShell() {
               title={t(destination.labelKey)}
             >
               <Icon size={19} />
+              <span className="rail-label" aria-hidden="true">{t(destination.labelKey)}</span>
               <span className="rail-tooltip">{t(destination.hintKey)}</span>
             </NavLink>
           );
@@ -105,10 +127,12 @@ export function AppShell() {
             title={t('palette.hint')}
           >
             <Command size={18} />
+            <span className="rail-label" aria-hidden="true">{t('palette.hint')}</span>
             <span className="rail-tooltip">{t('palette.hint')}</span>
           </button>
           <NavLink to="/" className={({ isActive }) => `rail-item${isActive ? ' active' : ''}`} aria-label={t('nav.backToSite')} title={t('nav.backToSite')}>
             <Globe size={18} />
+            <span className="rail-label" aria-hidden="true">{t('nav.backToSite')}</span>
             <span className="rail-tooltip">{t('nav.backToSite')}</span>
           </NavLink>
         </div>

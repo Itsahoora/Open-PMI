@@ -12,6 +12,7 @@
  */
 
 import { checkUpdate, type UpdateInfo } from './update-checker';
+import { publicAsset } from '../runtime/public-asset';
 
 export interface PwaController {
   checkForUpdate: () => Promise<UpdateInfo>;
@@ -31,7 +32,9 @@ export async function registerServiceWorker(): Promise<void> {
     return;
   }
   try {
-    const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const registration = await navigator.serviceWorker.register(publicAsset('sw.js'), {
+      scope: import.meta.env.BASE_URL,
+    });
 
     const announceIfWaiting = () => {
       const waiting = registration.waiting;
