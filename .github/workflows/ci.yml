@@ -62,10 +62,11 @@ jobs:
           python-version: '3.12'
       - name: Install dependencies
         run: pip install -r python/requirements.txt
-      - name: Train both projects (writes model artifacts + manifests)
+      - name: Train all model artifacts and manifests
         run: |
           python python/training/train_titanic.py
           python python/training/train_diabetes.py
+          python python/training/train_extra_models.py
       - name: Validate manifests against the schema-1 contract
         run: python python/tools/validate_manifest.py --all src-tauri/models
       - name: Independent manifest/inference contract verification
