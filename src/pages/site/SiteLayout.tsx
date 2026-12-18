@@ -36,6 +36,16 @@ export function SiteLayout() {
         </div>
       </nav>
 
+      <div className="px-[clamp(1.2rem,5vw,4rem)] pt-6">
+        <div className="max-w-[1120px] mx-auto">
+          <img
+            src="/images/polar-observatory-banner.svg"
+            alt="Open-PMI Polar Observatory — A Next-Generation Machine Learning Research Environment"
+            className="w-full h-auto block rounded-panel border border-polar-border shadow-2xl"
+          />
+        </div>
+      </div>
+
       <Outlet />
 
       <footer className="site-footer">
