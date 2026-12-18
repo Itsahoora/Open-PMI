@@ -370,7 +370,7 @@ mod tests {
         files.manifest_bytes = b"{}".to_vec();
         assert!(install_staged(root.path(), &files).is_err());
         assert!(!root.path().join(".staging-import-demo").exists());
-        let entries: Vec<_> = fs::read_dir(root.path()).unwrap().count();
-        assert_eq!(entries, 0);
+        let entry_count = fs::read_dir(root.path()).unwrap().count();
+        assert_eq!(entry_count, 0);
     }
 }

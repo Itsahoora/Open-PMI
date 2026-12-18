@@ -153,8 +153,8 @@ fn encode_feature(
     value: &RawValue,
 ) -> Result<f64> {
     // Apply fill rule first.
-    let filled = match (value, &transform.fill) {
-        (RawValue::Missing, Some(fill)) => Some(fill_value(field, fill)?),
+    let filled: Json = match (value, &transform.fill) {
+        (RawValue::Missing, Some(fill)) => fill_value(field, fill)?,
         (RawValue::Missing, None) => {
             bail!(
                 "source input '{}' is missing and feature '{}' has no fill rule",
@@ -165,21 +165,20 @@ fn encode_feature(
         (RawValue::Float(number), Some(fill))
             if fill.when == FillWhen::MissingOrZero && *number == 0.0 =>
         {
-            Some(fill_value(field, fill)?)
+            fill_value(field, fill)?
         }
         (RawValue::Integer(number), Some(fill))
             if fill.when == FillWhen::MissingOrZero && *number == 0 =>
         {
-            Some(fill_value(field, fill)?)
+            fill_value(field, fill)?
         }
         (value, _) => match value {
-            RawValue::Integer(number) => Some(*number as f64),
-            RawValue::Float(number) => Some(*number),
-            RawValue::Category(text) => Some(text.clone()),
+            RawValue::Integer(number) => serde_json::json!(*number as f64),
+            RawValue::Float(number) => serde_json::json!(*number),
+            RawValue::Category(text) => Json::String(text.clone()),
             RawValue::Missing => unreachable!("handled above"),
         },
     };
-    let filled = filled.expect("filled always set");
 
     match &transform.encoding {
         Encoding::Identity => match filled {

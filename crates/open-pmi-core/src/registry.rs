@@ -66,7 +66,7 @@ pub fn scan_models_root(models_root: &Path, origin: &str) -> Result<Vec<Registry
             Ok((manifest, artifact_path)) => {
                 let size = std::fs::metadata(&artifact_path).ok().map(|m| m.len());
                 let missing = artifact_missing(&dir, &manifest);
-                let status = if missing {
+                let status = if missing.is_some() {
                     ModelStatus::MissingArtifact
                 } else {
                     ModelStatus::Discovered

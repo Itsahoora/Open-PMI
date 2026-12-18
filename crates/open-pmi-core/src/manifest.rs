@@ -120,7 +120,7 @@ pub struct FillRule {
 
 /// How a raw source value becomes a feature value.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "encode", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum Encoding {
     /// Numeric passthrough.
     Identity,
@@ -471,10 +471,10 @@ fn semver_loose(value: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    pub fn minimal_manifest() -> Manifest {
+    pub(crate) fn minimal_manifest() -> Manifest {
         Manifest {
             schema_version: 1,
             id: "demo".into(),
