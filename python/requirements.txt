@@ -10,3 +10,7 @@ joblib>=1.3.0
 # through the Rust `ort` crate, so Python onnxruntime is not required here.
 skl2onnx>=1.15.0
 onnx>=1.14.0
+
+# skl2onnx imports `packaging` at module load but does not declare it;
+# nothing else in this set pulls it in, so it must be pinned explicitly.
+packaging>=23.0

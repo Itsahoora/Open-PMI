@@ -8,10 +8,11 @@ dist/
 dist-ssr/
 *.local
 
+# Rust — any cargo target/build directory (workspace members included)
+target/
+
 # Tauri
-src-tauri/target/
 src-tauri/gen/
-src-tauri/target*/**
 
 # Python
 __pycache__/
@@ -45,6 +46,9 @@ yarn-error.log*
 
 # Test / coverage
 coverage/
+
+# Rust incremental/fingerprint caches
+*.rustc_info.json
 
 # Local model artifacts (regenerated)
 # Keep metadata/contracts tracked as desired; ignore large generated binaries by default.

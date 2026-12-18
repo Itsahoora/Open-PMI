@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::artifact::read_model_dir;
+use crate::artifact::{parse_model_manifest, read_model_dir};
 use crate::manifest::Manifest;
 
 /// Lifecycle state of one registered model.
@@ -65,29 +65,42 @@ pub fn scan_models_root(models_root: &Path, origin: &str) -> Result<Vec<Registry
         let entry = match read_model_dir(&dir) {
             Ok((manifest, artifact_path)) => {
                 let size = std::fs::metadata(&artifact_path).ok().map(|m| m.len());
-                let missing = artifact_missing(&dir, &manifest);
-                let status = if missing.is_some() {
-                    ModelStatus::MissingArtifact
-                } else {
-                    ModelStatus::Discovered
-                };
                 RegistryEntry {
                     manifest,
-                    status,
+                    status: ModelStatus::Discovered,
                     origin: origin.to_string(),
                     artifact_size: size,
-                    error: missing.map(|path| format!("artifact {} is missing", path.display())),
+                    error: None,
                     legacy: !dir.join("manifest.json").is_file(),
                 }
             }
-            Err(error) => RegistryEntry {
-                manifest: placeholder_manifest(&name),
-                status: ModelStatus::Broken,
-                origin: origin.to_string(),
-                artifact_size: None,
-                error: Some(format!("{error:#}")),
-                legacy: false,
-            },
+            Err(error) => {
+                // `read_model_dir` also fails when only the artifact file
+                // is missing. The manifest alone still describes the model,
+                // so that case is reported as MissingArtifact (the UI can
+                // offer a re-download / re-train) instead of Broken.
+                match parse_model_manifest(&dir) {
+                    Ok(manifest) if artifact_missing(&dir, &manifest).is_some() => RegistryEntry {
+                        manifest,
+                        status: ModelStatus::MissingArtifact,
+                        origin: origin.to_string(),
+                        artifact_size: None,
+                        error: Some(format!("{error:#}")),
+                        legacy: !dir.join("manifest.json").is_file(),
+                    },
+                    // The manifest itself is unusable (or the artifact path
+                    // is illegal): report a placeholder so the directory
+                    // stays visible without hiding the healthy models.
+                    _ => RegistryEntry {
+                        manifest: placeholder_manifest(&name),
+                        status: ModelStatus::Broken,
+                        origin: origin.to_string(),
+                        artifact_size: None,
+                        error: Some(format!("{error:#}")),
+                        legacy: false,
+                    },
+                }
+            }
         };
         entries.push(entry);
     }

@@ -37,27 +37,7 @@ pub fn sha256_file(path: &Path) -> Result<String> {
 /// absolute artifact path, preferring `manifest.json` over legacy
 /// `metadata.json`.
 pub fn read_model_dir(dir: &Path) -> Result<(Manifest, PathBuf)> {
-    let manifest_path = dir.join("manifest.json");
-    let manifest = if manifest_path.is_file() {
-        let bytes = fs::read(&manifest_path)
-            .with_context(|| format!("could not read {}", manifest_path.display()))?;
-        Manifest::from_json_bytes(&bytes)?
-    } else {
-        let legacy_path = dir.join("metadata.json");
-        if !legacy_path.is_file() {
-            bail!("model directory {} has neither manifest.json nor metadata.json", dir.display());
-        }
-        let document: serde_json::Value = serde_json::from_str(
-            &fs::read_to_string(&legacy_path)
-                .with_context(|| format!("could not read {}", legacy_path.display()))?,
-        )
-        .with_context(|| format!("invalid JSON in {}", legacy_path.display()))?;
-        let model_id = dir
-            .file_name()
-            .and_then(|name| name.to_str())
-            .with_context(|| "cannot determine the model id from the directory name")?;
-        crate::legacy::manifest_from_legacy(model_id, &document)?
-    };
+    let manifest = parse_model_manifest(dir)?;
 
     let artifact_path = manifest
         .artifact
@@ -72,6 +52,34 @@ pub fn read_model_dir(dir: &Path) -> Result<(Manifest, PathBuf)> {
         bail!("artifact {} is missing", artifact_path.display());
     }
     Ok((manifest, artifact_path))
+}
+
+/// Parse a model directory's manifest — `manifest.json`, or legacy
+/// `metadata.json` adapted through the legacy module — without
+/// requiring the artifact file to exist. Registry scanning uses this
+/// to tell "the manifest is fine, only the artifact is missing" apart
+/// from a genuinely broken model directory.
+pub fn parse_model_manifest(dir: &Path) -> Result<Manifest> {
+    let manifest_path = dir.join("manifest.json");
+    if manifest_path.is_file() {
+        let bytes = fs::read(&manifest_path)
+            .with_context(|| format!("could not read {}", manifest_path.display()))?;
+        return Manifest::from_json_bytes(&bytes);
+    }
+    let legacy_path = dir.join("metadata.json");
+    if !legacy_path.is_file() {
+        bail!("model directory {} has neither manifest.json nor metadata.json", dir.display());
+    }
+    let document: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&legacy_path)
+            .with_context(|| format!("could not read {}", legacy_path.display()))?,
+    )
+    .with_context(|| format!("invalid JSON in {}", legacy_path.display()))?;
+    let model_id = dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .with_context(|| "cannot determine the model id from the directory name")?;
+    crate::legacy::manifest_from_legacy(model_id, &document)
 }
 
 /// Join a relative path onto a directory, refusing `..` and absolute
@@ -284,6 +292,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// Stand-in artifact bytes that pass the ONNX protobuf sniff
+    /// (registry.rs uses the same convention): ONNX graphs start with
+    /// field 1 (`ir_version`), and this fixture uses the `onnx` prefix
+    /// accepted by `validate_staged` for test doubles.
+    const STAGED_ARTIFACT_BYTES: &[u8] = b"onnx-model-bytes";
+
     fn staged_titanic() -> StagedFiles {
         let manifest = json!({
             "schema_version": 1,
@@ -295,11 +309,14 @@ mod tests {
             "inputs": [{"name": "x", "kind": "float", "required": true}],
             "features": [{"name": "x", "source": "x", "encoding": "identity"}],
             "outputs": {"kind": "binary_probability", "positive_index": 1},
-            "artifact": {"path": "model.onnx", "sha256": sha256_bytes(b"fake-onnx-bytes")}
+            "artifact": {
+                "path": "model.onnx",
+                "sha256": sha256_bytes(STAGED_ARTIFACT_BYTES)
+            }
         });
         StagedFiles {
             manifest_bytes: serde_json::to_vec_pretty(&manifest).unwrap(),
-            artifact_bytes: b"fake-onnx-bytes".to_vec(),
+            artifact_bytes: STAGED_ARTIFACT_BYTES.to_vec(),
             sidecars: vec![("pipeline.joblib".to_string(), b"joblib".to_vec())],
         }
     }

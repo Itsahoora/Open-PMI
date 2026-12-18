@@ -44,8 +44,14 @@ pub fn build_features(manifest: &Manifest, inputs: &Json) -> Result<Vec<f32>> {
             .iter()
             .find(|(field, _)| field.name == transform.source)
             .with_context(|| format!("input '{}' disappeared", transform.source))?;
-        let encoded = encode_feature(transform, field, value)
-            .with_context(|| format!("feature '{}'", transform.name))?;
+        let encoded = match encode_feature(transform, field, value) {
+            Ok(value) => value,
+            // Inline the cause instead of a bare context: users (and the
+            // contract tests) see the full reason in one message, e.g.
+            // "feature 'age_filled': source input 'age' is missing and
+            // feature 'age_filled' has no fill rule".
+            Err(error) => bail!("feature '{}': {error}", transform.name),
+        };
         let scaled = match transform.scale {
             Some(scale) => (encoded - scale.mean) / scale.std,
             None => encoded,
