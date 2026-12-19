@@ -42,6 +42,9 @@ export function SiteLayout() {
           <img
             src={publicAsset('images/polar-observatory-banner.svg')}
             alt="Open-PMI Polar Observatory — A Next-Generation Machine Learning Research Environment"
+            width={1983}
+            height={793}
+            decoding="async"
             className="w-full h-auto block rounded-panel border border-polar-border shadow-2xl"
           />
         </div>

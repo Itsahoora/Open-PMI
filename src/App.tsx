@@ -3,12 +3,13 @@
  *
  * * Website at `/`, `/docs`, `/download`, `/privacy`.
  * * The workstation at `/app/*` behind the instrument shell.
- * * Inside the Tauri desktop shell `/` redirects to `/app` — the website
- *   remains available at `/` in browsers and via the dock link.
+ * * Inside the Tauri desktop shell the startup landing in `main.tsx`
+ *   boots straight into `/app`; the website remains reachable there via
+ *   the dock's "Back to website" link.
  */
 
 import React, { Suspense, useEffect } from 'react';
-import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { I18nProvider } from './i18n';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './state/toasts';
@@ -27,17 +28,6 @@ import { DiagnosticsPage } from './pages/app/Diagnostics';
 import { SettingsPage } from './pages/app/Settings';
 import { isTauriEnvironment } from './runtime/detect';
 import { registerServiceWorker } from './pwa/register';
-
-/** Redirect the desktop window straight into the workstation. */
-function DesktopRedirect() {
-  const location = useLocation();
-  useEffect(() => {
-    if (isTauriEnvironment() && location.pathname === '/') {
-      window.location.replace('/app');
-    }
-  }, [location.pathname]);
-  return null;
-}
 
 function AppRoutes() {
   return (
@@ -85,7 +75,6 @@ export default function App() {
             <RuntimeScope>
               <Suspense fallback={<div className="polar-canvas" />}>
                 <HashRouter>
-                  <DesktopRedirect />
                   <AppRoutes />
                 </HashRouter>
               </Suspense>

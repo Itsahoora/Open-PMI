@@ -21,6 +21,27 @@ export function isTauriEnvironment(): boolean {
   }
 }
 
+/**
+ * Where the desktop shell should land on startup.
+ *
+ * The app routes through `HashRouter`, so a destination lives in the URL
+ * *fragment* (`…/index.html#/app`), never in the document path. When the
+ * desktop window boots without a fragment the shell lands in the
+ * workstation; an explicit fragment — including `#/` — is the user's own
+ * destination and is always honored (this is what keeps the dock's
+ * "Back to website" link working after startup).
+ *
+ * Returns the fragment to land on, or `null` when no landing is needed.
+ * The caller must apply it with `window.location.replace(fragment)` — a
+ * fragment-only navigation that reloads nothing.
+ */
+export function desktopLandingTarget(hash: string, isDesktop: boolean): string | null {
+  if (!isDesktop) return null;
+  // '' = no fragment at all; '#' = bare fragment. Both carry no destination.
+  if (hash === '' || hash === '#') return '#/app';
+  return null;
+}
+
 export function engineCompanionUrl(): string | null {
   if (typeof window === 'undefined') return null;
   const fromSettings = window.localStorage.getItem('open-pmi-engine-url');
