@@ -3,6 +3,9 @@
   "version": "0.2.0",
   "description": "Open-PMI Polar Observatory - a local-first machine-learning research environment",
   "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "npm run prebuild && tsc && vite build",

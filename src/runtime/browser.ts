@@ -117,8 +117,14 @@ async function idbGet<T>(store: string, key: string): Promise<T | undefined> {
 /* ------------------------------------------------------------------ */
 
 async function sha256(bytes: Uint8Array): Promise<string> {
-  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  // Hash the typed-array view itself, never a bare ArrayBuffer: the
+  // WebCrypto spec accepts any BufferSource, but some runtimes reject
+  // ArrayBuffers created outside their own realm (Node 20's webcrypto
+  // inside the vitest jsdom sandbox is the known case) while typed-array
+  // views pass the realm-independent ArrayBuffer.isView brand check on
+  // every supported Node version and browser. The cast is sound because
+  // artifacts are always backed by plain ArrayBuffers here.
+  const digest = await crypto.subtle.digest('SHA-256', bytes as unknown as BufferSource);
   return Array.from(new Uint8Array(digest))
     .map((byte) => byte.toString(16).padStart(2, '0'))
     .join('');
@@ -155,6 +161,8 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
 
   private ortWasmModule: Promise<OrtModule> | null = null;
   private ortWebgpuModule: Promise<OrtModule> | null = null;
+  /** In-flight loadModel calls, keyed by model id (concurrency dedupe). */
+  private loading = new Map<string, Promise<RegistryEntry>>();
   /** Last reason a session could not be hosted on the WebGPU build (diagnostics). */
   private webgpuRejection: string | null = null;
   private sessions = new Map<string, ResidentSession>();
@@ -337,6 +345,17 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
   }
 
   async loadModel(modelId: string): Promise<RegistryEntry> {
+    // Concurrent loads of the same model must share a single session
+    // creation pass; racing callers would otherwise create duplicate
+    // ONNX sessions (and double-fetch artifacts) for the same model.
+    const inFlight = this.loading.get(modelId);
+    if (inFlight) return inFlight;
+    const load = this.loadModelOnce(modelId).finally(() => this.loading.delete(modelId));
+    this.loading.set(modelId, load);
+    return load;
+  }
+
+  private async loadModelOnce(modelId: string): Promise<RegistryEntry> {
     const stored = await this.storedOrBuiltin(modelId);
     if (!this.sessions.has(modelId)) {
       if (stored.manifest.format === 'onnx') {
@@ -1082,6 +1101,10 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
         resident_sessions: loaded,
         loaded_models: [...this.sessions.keys()],
         webgpu: this.webgpu ?? false,
+        // The recorded reason a model could not be hosted on the WebGPU
+        // build — reported verbatim so the original compatibility failure
+        // is never swallowed by the successful WASM fallback.
+        webgpu_rejection: this.webgpuRejection,
         wasm_shared_array_buffer: wasmThreads,
       },
       python: { available: false, note: 'the browser cannot run the scikit-learn pipeline; training uses the built-in worker' },

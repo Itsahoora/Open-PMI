@@ -12,14 +12,22 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserRuntimeProvider } from '../runtime/browser';
+import { publicAsset } from '../runtime/public-asset';
 import type { Manifest } from '../types';
 
 const h = vi.hoisted(() => ({
   webgpuSucceeds: false,
+  wasmSucceeds: true,
+  webgpuError:
+    "Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: No Op registered for " +
+    'TreeEnsembleClassifier with domain_version of 1',
   webgpuCreateCalls: [] as unknown[][],
   wasmCreateCalls: [] as unknown[][],
   lastFeed: null as Record<string, { build?: string }> | null,
   manifest: null as unknown as Manifest,
+  manifests: {} as Record<string, Manifest>,
+  wasmModule: null as unknown as { env: { wasm: { wasmPaths?: string } } } | null,
+  webgpuModule: null as unknown as { env: { wasm: { wasmPaths?: string } } } | null,
 }));
 
 function makeMockOrt(build: 'wasm' | 'webgpu') {
@@ -34,9 +42,11 @@ function makeMockOrt(build: 'wasm' | 'webgpu') {
   const createSession = async (...args: unknown[]) => {
     (build === 'webgpu' ? h.webgpuCreateCalls : h.wasmCreateCalls).push(args);
     if (build === 'webgpu' && !h.webgpuSucceeds) {
+      throw new Error(h.webgpuError);
+    }
+    if (build === 'wasm' && !h.wasmSucceeds) {
       throw new Error(
-        "Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: No Op registered for " +
-          'TreeEnsembleClassifier with domain_version of 1',
+        "Can't create a session. simulated failure: the WASM build could not host this model either",
       );
     }
     return {
@@ -51,11 +61,14 @@ function makeMockOrt(build: 'wasm' | 'webgpu') {
       },
     };
   };
-  return {
+  const module = {
     env: { wasm: {}, versions: { web: `1.31.1-test-${build}` } },
     Tensor,
     InferenceSession: { create: createSession },
   };
+  if (build === 'wasm') h.wasmModule = module;
+  else h.webgpuModule = module;
+  return module;
 }
 
 vi.mock('onnxruntime-web/wasm', () => makeMockOrt('wasm'));
@@ -167,13 +180,24 @@ function installFetch(): void {
     'fetch',
     vi.fn(async (input: unknown) => {
       const url = String(input);
-      if (url.endsWith('models/demo/manifest.json')) {
-        return { ok: true, json: async () => h.manifest };
+      const notFound = () => ({
+        ok: false,
+        status: 404,
+        headers: { get: (): string | null => null },
+        json: async () => ({}),
+        arrayBuffer: async () => new ArrayBuffer(0),
+      });
+      const match = url.match(/models\/([^/]+)\/(manifest\.json|model\.onnx)$/u);
+      if (match) {
+        const [, id, file] = match;
+        const manifest = id === 'demo' ? h.manifest : h.manifests[id];
+        if (file === 'manifest.json') {
+          if (!manifest) return notFound();
+          return { ok: true, headers: { get: (): string | null => null }, json: async () => manifest };
+        }
+        return { ok: true, headers: { get: (): string | null => String(artifactBytes.byteLength) }, arrayBuffer: async () => artifactBytes.buffer };
       }
-      if (url.endsWith('models/demo/model.onnx')) {
-        return { ok: true, arrayBuffer: async () => artifactBytes.buffer };
-      }
-      return { ok: false, status: 404, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(0) };
+      return notFound();
     }),
   );
 }
@@ -251,5 +275,183 @@ describe('BrowserRuntimeProvider ONNX session hosting (TreeEnsembleClassifier re
     await provider.loadModel('demo');
     const diagnostics = await provider.diagnostics();
     expect(diagnostics?.onnx_runtime.status).toContain('WASM');
+  });
+});
+
+describe('BrowserRuntimeProvider regression coverage', () => {
+  let provider: BrowserRuntimeProvider;
+
+  const registerModel = (id: string, sha256Pin: string = artifactHash): void => {
+    const manifest = demoManifest(sha256Pin);
+    manifest.id = id;
+    h.manifests[id] = manifest;
+  };
+
+  beforeEach(() => {
+    installFakeIndexedDB();
+    installFetch();
+    h.manifest = demoManifest(artifactHash);
+    h.manifests = {};
+    h.webgpuCreateCalls.length = 0;
+    h.wasmCreateCalls.length = 0;
+    h.lastFeed = null;
+    h.webgpuSucceeds = false;
+    h.wasmSucceeds = true;
+    h.webgpuError =
+      "Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: No Op registered for " +
+      'TreeEnsembleClassifier with domain_version of 1';
+    provider = new BrowserRuntimeProvider();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete (navigator as { gpu?: unknown }).gpu;
+  });
+
+  it('propagates the WASM failure and keeps the WebGPU rejection in diagnostics when both builds reject a model', async () => {
+    installWebgpuAdapter();
+    h.wasmSucceeds = false;
+    await expect(provider.loadModel('demo')).rejects.toThrow(
+      /WASM build could not host this model either/u,
+    );
+    expect(h.webgpuCreateCalls).toHaveLength(1);
+    expect(h.wasmCreateCalls).toHaveLength(1);
+    const diagnostics = await provider.diagnostics();
+    const onnx = (diagnostics?.onnx_runtime ?? {}) as { webgpu_rejection?: string | null };
+    expect(onnx.webgpu_rejection).toContain('TreeEnsembleClassifier');
+    expect((provider as unknown as { sessions: Map<string, unknown> }).sessions.size).toBe(0);
+  });
+
+  it('falls back regardless of which ai.onnx.ml domain version the JSEP build rejects', async () => {
+    installWebgpuAdapter();
+    h.webgpuError =
+      "Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: No Op registered for " +
+      'TreeEnsembleClassifier with domain_version of 2';
+    const entry = await provider.loadModel('demo');
+    expect(entry.status).toBe('loaded');
+    expect(h.wasmCreateCalls).toHaveLength(1);
+  });
+
+  it('distinguishes a successful fallback from successful WebGPU execution in diagnostics', async () => {
+    installWebgpuAdapter();
+    const capabilities = await provider.capabilities();
+    expect(capabilities.inference).toBe(true);
+
+    await provider.loadModel('demo'); // falls back to WASM
+    let onnx = (await provider.diagnostics())?.onnx_runtime as {
+      webgpu?: boolean;
+      status?: string;
+      webgpu_rejection?: string | null;
+    };
+    expect(onnx.webgpu).toBe(true);
+    expect(onnx.status).toContain('WASM');
+    expect(onnx.webgpu_rejection).toContain('TreeEnsembleClassifier');
+
+    // A model the JSEP build CAN host keeps WebGPU and clears the rejection.
+    h.webgpuSucceeds = true;
+    registerModel('demo-webgpu');
+    await provider.loadModel('demo-webgpu');
+    onnx = (await provider.diagnostics())?.onnx_runtime as typeof onnx;
+    expect(onnx.webgpu_rejection).toBeNull();
+    expect(onnx.status).toContain('WebGPU-capable device');
+    expect(onnx.status).not.toContain('WASM build');
+    await provider.runInference('demo-webgpu', { size: 3 });
+    expect(h.lastFeed?.float_input?.build).toBe('webgpu');
+  });
+
+  it('configures both ORT builds to load their wasm binaries from the served ort/ directory', async () => {
+    installWebgpuAdapter();
+    await provider.loadModel('demo');
+    expect(h.wasmModule).not.toBeNull();
+    expect(h.webgpuModule).not.toBeNull();
+    expect(h.wasmModule?.env.wasm.wasmPaths).toBe(publicAsset('ort/'));
+    expect(h.webgpuModule?.env.wasm.wasmPaths).toBe(publicAsset('ort/'));
+  });
+
+  it('rejects an import whose manifest hash pin does not match the artifact', async () => {
+    const manifest = demoManifest('deadbeef');
+    manifest.id = 'imported-bad';
+    const payload = {
+      manifest: new TextEncoder().encode(JSON.stringify(manifest)),
+      artifact: artifactBytes.slice(),
+    };
+    const preview = await provider.importPreview(payload);
+    expect(preview.ok).toBe(false);
+    expect(preview.error ?? '').toMatch(/integrity check failed/u);
+    await expect(provider.importModel(payload)).rejects.toThrow(/integrity check failed/u);
+    expect(h.wasmCreateCalls).toHaveLength(0);
+  });
+
+  it('installs a verified import into IndexedDB and runs it through a real session', async () => {
+    const manifest = demoManifest(artifactHash);
+    manifest.id = 'imported-demo';
+    const payload = {
+      manifest: new TextEncoder().encode(JSON.stringify(manifest)),
+      artifact: artifactBytes.slice(),
+    };
+    const preview = await provider.importPreview(payload);
+    expect(preview.ok).toBe(true);
+    const report = await provider.importModel(payload);
+    expect(report.model_id).toBe('imported-demo');
+    expect(report.artifact_sha256).toBe(artifactHash);
+    const entry = await provider.loadModel('imported-demo');
+    expect(entry.status).toBe('loaded');
+    const result = await provider.runInference('imported-demo', { size: 5 });
+    expect(result.prediction.predicted_class).toBe(1);
+    expect(result.prediction.positive_probability).toBeCloseTo(0.75);
+  });
+
+  it('deduplicates concurrent loads of the same model into a single session creation', async () => {
+    const [a, b] = await Promise.all([provider.loadModel('demo'), provider.loadModel('demo')]);
+    expect(a.status).toBe('loaded');
+    expect(b.status).toBe('loaded');
+    expect(h.wasmCreateCalls).toHaveLength(1);
+    expect(h.webgpuCreateCalls).toHaveLength(0);
+    expect((provider as unknown as { sessions: Map<string, unknown> }).sessions.size).toBe(1);
+  });
+
+  it('evicts least-recently-used sessions beyond the cap and re-creates them on demand', async () => {
+    for (const id of ['m1', 'm2', 'm3', 'm4', 'm5']) {
+      registerModel(id);
+      expect((await provider.loadModel(id)).status).toBe('loaded');
+    }
+    const sessionIds = () =>
+      [...(provider as unknown as { sessions: Map<string, unknown> }).sessions.keys()].sort();
+    expect(sessionIds()).toEqual(['m2', 'm3', 'm4', 'm5']); // m1 evicted (cap 4)
+    expect(h.wasmCreateCalls).toHaveLength(5);
+
+    await provider.loadModel('m1'); // re-created on demand, m2 evicted
+    expect(sessionIds()).toEqual(['m1', 'm3', 'm4', 'm5']);
+    expect(h.wasmCreateCalls).toHaveLength(6);
+
+    await provider.loadModel('m5'); // resident: LRU refresh only
+    expect(h.wasmCreateCalls).toHaveLength(6);
+
+    const result = await provider.runInference('m3', { size: 2 });
+    expect(result.prediction.predicted_class).toBe(1);
+    expect(h.lastFeed?.float_input?.build).toBe('wasm');
+  });
+
+  it('reports an ONNX runtime initialization failure instead of pretending inference works', async () => {
+    vi.resetModules();
+    vi.doMock('onnxruntime-web/wasm', () => ({
+      // The module loads, but initializing it (env access happens before the
+      // first session) fails the way a broken or missing WASM bundle does.
+      get env() {
+        throw new Error('onnxruntime-web/wasm could not be initialized');
+      },
+      Tensor: class {},
+      InferenceSession: {
+        create: async () => {
+          throw new Error('onnxruntime-web/wasm could not be initialized');
+        },
+      },
+    }));
+    const { BrowserRuntimeProvider: FreshProvider } = await import('../runtime/browser');
+    const fresh = new FreshProvider();
+    await expect(fresh.loadModel('demo')).rejects.toThrow(/could not be initialized/u);
+    const capabilities = await fresh.capabilities();
+    expect(capabilities.inference).toBe(false);
+    expect(capabilities.inferenceNotes.join(' ')).toContain('failed to load');
   });
 });

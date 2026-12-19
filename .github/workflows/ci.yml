@@ -11,7 +11,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Node is pinned via .nvmrc (24.x): vitest 5 requires ^22.12 || ^24 || >=26
+      # and its reporter uses Map.groupBy, which Node 20 does not provide.
       - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
       - name: Install dependencies
         run: npm ci
       - name: TypeScript
@@ -44,8 +49,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: dtolnay/rust-toolchain@stable
       - name: Install frontend deps
         run: npm ci
       - name: Cargo check (Tauri 2 shell)
@@ -57,12 +64,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
       - name: Install dependencies
         run: pip install -r python/requirements.txt
       - name: Train all model artifacts and manifests
