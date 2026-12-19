@@ -180,9 +180,7 @@ impl ExperimentRecord {
             id: format!("artifact:{model_id}"),
             label: format!("ONNX artifact — {model_id}"),
             parents: vec![training.id().to_string()],
-            meta: artifact_hash
-                .map(|hash| Json::from(hash))
-                .unwrap_or(Json::Null),
+            meta: artifact_hash.map(Json::from).unwrap_or(Json::Null),
         };
         let evaluation = LineageNode::Evaluation {
             id: format!("eval:{model_id}"),
@@ -254,10 +252,14 @@ impl ExperimentStore {
     }
 
     pub fn get(&self, id: &str) -> Result<Option<ExperimentRecord>> {
-        Ok(self.list()?.into_iter().find(|record| record.id == id).map(|mut r| {
-            r.lineage = r.lineage.clone();
-            r
-        }))
+        Ok(self
+            .list()?
+            .into_iter()
+            .find(|record| record.id == id)
+            .map(|mut r| {
+                r.lineage = r.lineage.clone();
+                r
+            }))
     }
 }
 
@@ -313,7 +315,10 @@ mod tests {
         let ids: Vec<&str> = record.lineage.iter().map(LineageNode::id).collect();
         assert_eq!(ids.len(), 5);
         for window in record.lineage.windows(2) {
-            assert_eq!(window[1].parents().first().map(String::as_str), Some(window[0].id()));
+            assert_eq!(
+                window[1].parents().first().map(String::as_str),
+                Some(window[0].id())
+            );
         }
     }
 
@@ -321,8 +326,12 @@ mod tests {
     fn store_round_trips_records() {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = ExperimentStore::new(dir.path().join("experiments.jsonl"));
-        store.append(&demo_record("run-1", ExperimentStatus::Succeeded)).expect("append");
-        store.append(&demo_record("run-2", ExperimentStatus::Failed)).expect("append");
+        store
+            .append(&demo_record("run-1", ExperimentStatus::Succeeded))
+            .expect("append");
+        store
+            .append(&demo_record("run-2", ExperimentStatus::Failed))
+            .expect("append");
         let records = store.list().expect("list");
         assert_eq!(records.len(), 2);
         // Newest first.
@@ -338,7 +347,9 @@ mod tests {
         let path = dir.path().join("experiments.jsonl");
         fs::write(&path, "").expect("write");
         let store = ExperimentStore::new(&path);
-        store.append(&demo_record("run-1", ExperimentStatus::Succeeded)).expect("append");
+        store
+            .append(&demo_record("run-1", ExperimentStatus::Succeeded))
+            .expect("append");
         // Simulate a crash mid-append.
         {
             let mut file = OpenOptions::new().append(true).open(&path).unwrap();

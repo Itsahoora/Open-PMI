@@ -32,10 +32,7 @@ pub fn build_features(manifest: &Manifest, inputs: &Json) -> Result<Vec<f32>> {
 
     let mut raw = Vec::with_capacity(manifest.inputs.len());
     for field in &manifest.inputs {
-        raw.push((
-            field,
-            coerce_input(field, object.get(&field.name))?,
-        ));
+        raw.push((field, coerce_input(field, object.get(&field.name))?));
     }
 
     let mut features = Vec::with_capacity(manifest.features.len());
@@ -200,7 +197,11 @@ fn encode_feature(
             let text = filled
                 .as_str()
                 .with_context(|| "one-hot feature needs a categorical source")?;
-            Ok(if text.eq_ignore_ascii_case(category) { 1.0 } else { 0.0 })
+            Ok(if text.eq_ignore_ascii_case(category) {
+                1.0
+            } else {
+                0.0
+            })
         }
     }
 }
@@ -321,7 +322,7 @@ mod tests {
     #[test]
     fn rejects_fractional_integer() {
         let manifest = minimal_manifest();
-        let error = build_features(
+        let _error = build_features(
             &manifest,
             &json!({ "size": 1, "color": "red", "pclass": 2.5 }),
         )

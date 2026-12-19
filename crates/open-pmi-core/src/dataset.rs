@@ -44,7 +44,11 @@ pub fn load_dataset(data_dir: &Path, manifest: &Manifest) -> Result<EvalDataset>
         .context("this model does not reference an evaluation dataset")?;
     let path: PathBuf = data_dir.join(&csv_ref.file);
     if !path.is_file() {
-        bail!("dataset {} is not available in {}", csv_ref.file, data_dir.display());
+        bail!(
+            "dataset {} is not available in {}",
+            csv_ref.file,
+            data_dir.display()
+        );
     }
 
     let mut reader = csv::ReaderBuilder::new()
@@ -93,10 +97,7 @@ pub fn load_dataset(data_dir: &Path, manifest: &Manifest) -> Result<EvalDataset>
         let mut target = None;
         let mut ok = true;
         for (index, value) in record.iter().enumerate() {
-            let column = canonical
-                .get(index)
-                .map(String::as_str)
-                .unwrap_or_default();
+            let column = canonical.get(index).map(String::as_str).unwrap_or_default();
             if let Some(target_name) = target_column.as_deref() {
                 if column.eq_ignore_ascii_case(target_name) {
                     target = parse_cell(value);
@@ -166,16 +167,13 @@ fn coerce_cell(field: &InputField, value: &str) -> Option<Json> {
         return Some(Json::Null);
     }
     match field.kind {
-        InputKind::Integer | InputKind::Float => trimmed
-            .parse::<f64>()
-            .ok()
-            .map(|number| {
-                if field.kind == InputKind::Integer {
-                    Json::from(number as i64)
-                } else {
-                    Json::from(number)
-                }
-            }),
+        InputKind::Integer | InputKind::Float => trimmed.parse::<f64>().ok().map(|number| {
+            if field.kind == InputKind::Integer {
+                Json::from(number as i64)
+            } else {
+                Json::from(number)
+            }
+        }),
         InputKind::Categorical => Some(Json::from(trimmed.to_lowercase())),
     }
 }
@@ -217,9 +215,7 @@ pub fn summarize_binary(rows: &[ScoredRow]) -> ClassificationSummary {
     let mut probability_pairs: Vec<(f64, bool)> = Vec::new();
     for row in rows {
         if let Some(prediction) = row.prediction {
-            *distribution
-                .entry(prediction.to_string())
-                .or_insert(0) += 1;
+            *distribution.entry(prediction.to_string()).or_insert(0) += 1;
         }
         let (Some(probability), Some(target)) = (row.probability, row.target) else {
             continue;
@@ -366,8 +362,8 @@ mod tests {
         assert_eq!(matrix[0][1], 1); // fp
         assert_eq!(matrix[1][0], 1); // fn
         assert_eq!(matrix[1][1], 1); // tp
-        // AUC = P(positive ranked above negative) = 3/4 for this ranking
-        // (0.9>0.8, 0.9>0.1, 0.2>0.1).
+                                     // AUC = P(positive ranked above negative) = 3/4 for this ranking
+                                     // (0.9>0.8, 0.9>0.1, 0.2>0.1).
         assert!((summary.roc_auc.unwrap() - 0.75).abs() < 1e-9);
     }
 

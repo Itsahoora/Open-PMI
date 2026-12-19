@@ -88,7 +88,10 @@ mod tests {
             .iter()
             .position(|f| f.name == "Sex_male")
             .expect("Sex_male feature");
-        assert!(features[male] < 0.0, "female passengers encode Sex_male below the mean");
+        assert!(
+            features[male] < 0.0,
+            "female passengers encode Sex_male below the mean"
+        );
 
         // Simulate the zipmap=False output of the sklearn export.
         let tensors = vec![RawTensor {
@@ -98,7 +101,10 @@ mod tests {
         let predictions = interpret_batch(&manifest, &tensors).expect("interprets");
         let prediction = &predictions[0];
         assert_eq!(prediction.predicted_class, Some(0));
-        assert_eq!(prediction.predicted_label.as_deref(), Some("Did not survive"));
+        assert_eq!(
+            prediction.predicted_label.as_deref(),
+            Some("Did not survive")
+        );
 
         // Evaluation math over the simulated outputs.
         let scored_rows: Vec<ScoredRow> = predictions

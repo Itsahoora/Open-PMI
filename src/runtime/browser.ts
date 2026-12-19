@@ -3,8 +3,9 @@
  *
  * A genuine browser execution kernel, not a desktop mock:
  *
- * * ONNX models run through ONNX Runtime Web (WebGPU when available,
- *   WASM otherwise) — sessions are lazily created and LRU-cached;
+ * * ONNX models run through ONNX Runtime Web (WebGPU when the model's
+ *   operators are available there, the full-opset WASM build otherwise) —
+ *   sessions are lazily created and LRU-cached;
  * * the model registry combines built-in models shipped in `/models`
  *   with imported and in-browser-trained models stored in IndexedDB;
  * * training runs inside a dedicated Web Worker (logistic regression
@@ -142,6 +143,9 @@ type OrtModule = typeof import('onnxruntime-web');
 interface ResidentSession {
   kind: 'onnx' | 'polar-lr';
   session?: unknown;
+  /** ORT build that created the session; tensors must come from it. */
+  ort?: OrtModule;
+  backend?: 'webgpu' | 'wasm';
   artifact?: ArrayBuffer;
   lru: number;
 }
@@ -149,7 +153,10 @@ interface ResidentSession {
 export class BrowserRuntimeProvider implements RuntimeProvider {
   readonly id = 'browser' as const;
 
-  private ortModule: Promise<OrtModule> | null = null;
+  private ortWasmModule: Promise<OrtModule> | null = null;
+  private ortWebgpuModule: Promise<OrtModule> | null = null;
+  /** Last reason a session could not be hosted on the WebGPU build (diagnostics). */
+  private webgpuRejection: string | null = null;
   private sessions = new Map<string, ResidentSession>();
   private lruCounter = 0;
   private listeners = new Set<(event: TrainingEvent) => void>();
@@ -172,13 +179,16 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
       inference = false;
       notes.push(`ONNX Runtime Web failed to load: ${error}`);
     }
-    if (this.webgpu) notes.push('WebGPU adapter available; inference prefers it with WASM fallback');
-    else notes.push('No WebGPU adapter; inference runs on WASM');
+    if (this.webgpu) {
+      notes.push('WebGPU adapter available; models run on WebGPU when their operators allow it, otherwise on the WASM build');
+    } else {
+      notes.push('No WebGPU adapter; inference runs on WASM');
+    }
 
     return {
       runtime: 'browser',
       inference,
-      inferenceBackend: this.webgpu ? 'ONNX Runtime Web (WebGPU/WASM)' : 'ONNX Runtime Web (WASM)',
+      inferenceBackend: this.webgpu ? 'ONNX Runtime Web (WebGPU with WASM fallback)' : 'ONNX Runtime Web (WASM)',
       inferenceNotes: notes,
       nativeTraining: false,
       browserTraining: typeof Worker !== 'undefined',
@@ -279,28 +289,51 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
   /* ---------------- sessions ---------------- */
 
   /**
-   * Load the correct ORT Web flavor:
-   * - pure WASM bundle (`onnxruntime-web/wasm`) by default — it uses the
-   *   non-JSEP binaries whose TreeEnsemble batch path is dramatically
-   *   faster than the JSEP build's;
-   * - the WebGPU (JSEP) bundle only when a real adapter answered.
+   * Load an ORT Web build, cached per flavor with retry-on-failure:
+   *
+   * - `wasm` — the pure WASM bundle. Its binaries contain the complete
+   *   operator set, including `ai.onnx.ml` (TreeEnsembleClassifier and
+   *   friends) that every bundled scikit-learn model needs.
+   * - `webgpu` — the JSEP bundle for WebGPU-capable browsers. The JSEP
+   *   binaries are compiled WITHOUT the `ai.onnx.ml` operator set, so
+   *   models needing those operators cannot be hosted by this build at
+   *   all (session creation fails with
+   *   “No Op registered for TreeEnsembleClassifier with domain_version of 1”).
+   *   `createOnnxSession` therefore probes WebGPU first and transparently
+   *   retries on the `wasm` build when the model cannot run there.
    */
-  private async ort(): Promise<OrtModule> {
-    if (!this.ortModule) {
-      const loading = (async () => {
-        const useWebgpu = await this.probeWebgpu();
-        const module = useWebgpu
-          ? await import('onnxruntime-web/webgpu')
-          : await import('onnxruntime-web/wasm');
-        module.env.wasm.wasmPaths = publicAsset('ort/');
-        return module as unknown as OrtModule;
-      })();
-      this.ortModule = loading.catch((error: unknown) => {
-        this.ortModule = null;
+  private async ortModuleFor(flavor: 'wasm' | 'webgpu'): Promise<OrtModule> {
+    const load = async (): Promise<OrtModule> => {
+      const module =
+        flavor === 'webgpu'
+          ? ((await import('onnxruntime-web/webgpu')) as unknown as OrtModule)
+          : ((await import('onnxruntime-web/wasm')) as unknown as OrtModule);
+      module.env.wasm.wasmPaths = publicAsset('ort/');
+      return module;
+    };
+    if (flavor === 'webgpu') {
+      if (!this.ortWebgpuModule) {
+        const loading = load();
+        this.ortWebgpuModule = loading.catch((error: unknown) => {
+          this.ortWebgpuModule = null;
+          throw error;
+        });
+      }
+      return this.ortWebgpuModule;
+    }
+    if (!this.ortWasmModule) {
+      const loading = load();
+      this.ortWasmModule = loading.catch((error: unknown) => {
+        this.ortWasmModule = null;
         throw error;
       });
     }
-    return this.ortModule;
+    return this.ortWasmModule;
+  }
+
+  /** The full-opset WASM build — Tensor construction and the fallback host. */
+  private async ort(): Promise<OrtModule> {
+    return this.ortModuleFor('wasm');
   }
 
   async loadModel(modelId: string): Promise<RegistryEntry> {
@@ -317,13 +350,7 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
             );
           }
         }
-        const ort = await this.ort();
-        const webgpu = await this.probeWebgpu();
-        const options: Record<string, unknown> = {
-          executionProviders: webgpu ? ['webgpu', 'wasm'] : ['wasm'],
-        };
-        const session = await ort.InferenceSession.create(stored.artifact, options);
-        this.remember(modelId, { kind: 'onnx', session });
+        this.remember(modelId, await this.createOnnxSession(stored.artifact));
       } else {
         // Polar LR artifacts are evaluated directly from the weights JSON.
         this.remember(modelId, { kind: 'polar-lr', artifact: stored.artifact });
@@ -332,6 +359,35 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
       this.touch(modelId);
     }
     return this.entryAfterLoad(stored);
+  }
+
+  /**
+   * Create an ONNX session on the best build that can actually host the
+   * model. WebGPU is attempted first on capable browsers, but the JSEP
+   * build ships without the `ai.onnx.ml` operator set, so every bundled
+   * tree model fails there (`ERROR_CODE: 6`, previously surfaced to users
+   * as a hard “Loading failed”). On that failure the model transparently
+   * loads on the pure WASM build — which has the full operator set — and
+   * the reason is recorded for the diagnostics panel, not swallowed.
+   */
+  private async createOnnxSession(artifact: ArrayBuffer): Promise<Omit<ResidentSession, 'lru'>> {
+    if (await this.probeWebgpu()) {
+      try {
+        const ort = await this.ortModuleFor('webgpu');
+        const session = await ort.InferenceSession.create(artifact, {
+          executionProviders: ['webgpu', 'wasm'],
+        });
+        this.webgpuRejection = null;
+        return { kind: 'onnx', session, ort, backend: 'webgpu' };
+      } catch (error) {
+        this.webgpuRejection =
+          'the WebGPU (JSEP) build cannot host this model — it is compiled without some ' +
+          `operator sets (notably ai.onnx.ml): ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
+    const ort = await this.ortModuleFor('wasm');
+    const session = await ort.InferenceSession.create(artifact, { executionProviders: ['wasm'] });
+    return { kind: 'onnx', session, ort, backend: 'wasm' };
   }
 
   private remember(modelId: string, session: Omit<ResidentSession, 'lru'>): void {
@@ -478,10 +534,12 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
     const width = manifest.features.length;
     const flat = new Float32Array(features.length * width);
     features.forEach((row, i) => flat.set(row, i * width));
-    const ort = await this.ort();
+    // Tensors must be constructed by the same build that created the session.
+    const ort = session.ort ?? (await this.ort());
     const tensor = new ort.Tensor('float32', flat, [features.length, width]);
     const sessionInstance = session.session as import('onnxruntime-web').InferenceSession;
-    const results = await sessionInstance.run({ float_input: tensor });
+    const inputName = sessionInstance.inputNames?.[0] ?? 'float_input';
+    const results = await sessionInstance.run({ [inputName]: tensor });
     const tensors: RawTensorLike[] = [];
     for (const key of Object.keys(results)) {
       const output = results[key];
@@ -1016,7 +1074,11 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
       arch: 'wasm',
       onnx_runtime: {
         available: registry.length > 0 || (await this.ort().then(() => true).catch(() => false)),
-        status: this.webgpu ? 'onnxruntime-web ready (WebGPU-capable device)' : 'onnxruntime-web ready (WASM)',
+        status: this.webgpu
+          ? this.webgpuRejection
+            ? 'onnxruntime-web ready (WebGPU device; models needing ai.onnx.ml operators run on the WASM build)'
+            : 'onnxruntime-web ready (WebGPU-capable device)'
+          : 'onnxruntime-web ready (WASM)',
         resident_sessions: loaded,
         loaded_models: [...this.sessions.keys()],
         webgpu: this.webgpu ?? false,

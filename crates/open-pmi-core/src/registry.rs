@@ -154,8 +154,8 @@ fn placeholder_manifest(id: &str) -> Manifest {
 }
 
 fn fs_read_dir_dirs(root: &Path) -> Result<Vec<PathBuf>> {
-    let read = std::fs::read_dir(root)
-        .with_context(|| format!("could not list {}", root.display()))?;
+    let read =
+        std::fs::read_dir(root).with_context(|| format!("could not list {}", root.display()))?;
     Ok(read
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.path())
@@ -241,9 +241,14 @@ mod tests {
                 "artifact": {"path": "model.onnx"}
             }))
             .unwrap(),
-        );
+        )
+        .unwrap();
         let entries = scan_models_root(root.path(), "test").expect("scan");
         assert_eq!(entries[0].status, ModelStatus::MissingArtifact);
-        assert!(entries[0].error.as_deref().unwrap_or_default().contains("missing"));
+        assert!(entries[0]
+            .error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("missing"));
     }
 }

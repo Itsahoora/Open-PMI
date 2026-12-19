@@ -8,7 +8,7 @@
  * Run automatically by `npm run build` (prebuild) and safe to re-run.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,11 +26,21 @@ function copyOrt() {
   }
   const target = join(root, 'public', 'ort');
   ensureDirectory(target);
-  // ORT loads different WASM variants dynamically depending on its selected
-  // execution provider. Include asyncify and future variants as well.
-  const files = readdirSync(source).filter(
-    (file) => /^ort-wasm.*\.(mjs|wasm)$/.test(file) && existsSync(join(source, file)),
-  );
+  // Exactly the four files the runtime references: the WebGPU-capable
+  // JSEP build plus the plain WASM fallback.
+  const files = [
+    'ort-wasm-simd-threaded.jsep.mjs',
+    'ort-wasm-simd-threaded.jsep.wasm',
+    'ort-wasm-simd-threaded.mjs',
+    'ort-wasm-simd-threaded.wasm',
+  ].filter((file) => existsSync(join(source, file)));
+  // Remove stale runtime variants from earlier runs (asyncify/jspi/…)
+  // so exactly the referenced set ships in the build.
+  for (const stale of readdirSync(target)) {
+    if (/^ort-wasm.*\.(mjs|wasm|js|map)$/.test(stale) && !files.includes(stale)) {
+      rmSync(join(target, stale));
+    }
+  }
   for (const file of files) {
     copyFileSync(join(source, file), join(target, file));
   }

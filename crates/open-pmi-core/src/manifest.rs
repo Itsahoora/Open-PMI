@@ -303,8 +303,8 @@ impl Manifest {
 
     /// Parse and validate a manifest from a JSON value.
     pub fn from_json_value(value: &Json) -> Result<Manifest> {
-        let manifest: Manifest =
-            serde_json::from_value(value.clone()).context("manifest does not match the contract")?;
+        let manifest: Manifest = serde_json::from_value(value.clone())
+            .context("manifest does not match the contract")?;
         manifest.validate()?;
         Ok(manifest)
     }
@@ -416,8 +416,7 @@ impl Manifest {
             .as_ref()?
             .shape
             .iter()
-            .filter(|dim| **dim > 0)
-            .last()
+            .rfind(|dim| **dim > 0)
             .map(|width| *width as usize)
     }
 
@@ -464,9 +463,7 @@ fn validate_slug(value: &str) -> Result<()> {
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
     if !valid {
-        bail!(
-            "'{value}' must be a lowercase slug of [a-z0-9-], starting with a letter or digit"
-        );
+        bail!("'{value}' must be a lowercase slug of [a-z0-9-], starting with a letter or digit");
     }
     Ok(())
 }

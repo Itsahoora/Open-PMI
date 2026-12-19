@@ -91,9 +91,7 @@ pub fn interpret_row(manifest: &Manifest, tensors: &[RawTensor], row: usize) -> 
             let predicted = if positive >= *threshold as f32 { 1 } else { 0 };
             Ok(Prediction {
                 predicted_class: Some(predicted),
-                predicted_label: Some(
-                    binary_label(manifest, predicted).to_string(),
-                ),
+                predicted_label: Some(binary_label(manifest, predicted).to_string()),
                 probabilities: Some(probabilities),
                 positive_probability: Some(positive),
                 value: None,
@@ -101,20 +99,18 @@ pub fn interpret_row(manifest: &Manifest, tensors: &[RawTensor], row: usize) -> 
             })
         }
         OutputSpec::ClassScores { class_count } => {
-            let probabilities =
-                probability_row(tensors, row, *class_count).context(
-                    "model produced no usable class score distribution",
-                )?;
-            let (best_index, best) = probabilities
-                .iter()
-                .enumerate()
-                .fold((0usize, 0.0f32), |(best_i, best_v), (i, v)| {
+            let probabilities = probability_row(tensors, row, *class_count)
+                .context("model produced no usable class score distribution")?;
+            let (best_index, best) = probabilities.iter().enumerate().fold(
+                (0usize, 0.0f32),
+                |(best_i, best_v), (i, v)| {
                     if *v > best_v {
                         (i, *v)
                     } else {
                         (best_i, best_v)
                     }
-                });
+                },
+            );
             Ok(Prediction {
                 predicted_class: Some(best_index as i64),
                 predicted_label: class_label(manifest, best_index as i64).map(str::to_string),
@@ -145,20 +141,14 @@ fn probability_row(tensors: &[RawTensor], row: usize, classes: usize) -> Result<
         let columns = tensor.column_count();
         if tensor.data.iter().all(|v| v.is_finite())
             && (columns == classes || columns >= 2 && classes == 2 && columns == 2)
+            && columns == classes
         {
-            if columns == classes {
-                let row_values = take_row(tensor, row, columns);
-                if let Some(values) = row_values {
-                    let sum: f32 = values.iter().sum();
-                    let in_range = values
-                        .iter()
-                        .all(|v| *v >= -0.001 && *v <= 1.001);
-                    if in_range && (sum - 1.0).abs() < 0.05 {
-                        return Ok(values
-                            .into_iter()
-                            .map(|v| v.clamp(0.0, 1.0))
-                            .collect());
-                    }
+            let row_values = take_row(tensor, row, columns);
+            if let Some(values) = row_values {
+                let sum: f32 = values.iter().sum();
+                let in_range = values.iter().all(|v| *v >= -0.001 && *v <= 1.001);
+                if in_range && (sum - 1.0).abs() < 0.05 {
+                    return Ok(values.into_iter().map(|v| v.clamp(0.0, 1.0)).collect());
                 }
             }
         }

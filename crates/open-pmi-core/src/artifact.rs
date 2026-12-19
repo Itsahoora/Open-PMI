@@ -44,8 +44,12 @@ pub fn read_model_dir(dir: &Path) -> Result<(Manifest, PathBuf)> {
         .artifact
         .as_ref()
         .map(|artifact| {
-            safe_join(dir, &artifact.path)
-                .with_context(|| format!("artifact path escapes the model directory: {}", artifact.path))
+            safe_join(dir, &artifact.path).with_context(|| {
+                format!(
+                    "artifact path escapes the model directory: {}",
+                    artifact.path
+                )
+            })
         })
         .transpose()?
         .with_context(|| "manifest declares no artifact path")?;
@@ -69,7 +73,10 @@ pub fn parse_model_manifest(dir: &Path) -> Result<Manifest> {
     }
     let legacy_path = dir.join("metadata.json");
     if !legacy_path.is_file() {
-        bail!("model directory {} has neither manifest.json nor metadata.json", dir.display());
+        bail!(
+            "model directory {} has neither manifest.json nor metadata.json",
+            dir.display()
+        );
     }
     let document: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(&legacy_path)
@@ -174,7 +181,8 @@ pub fn validate_staged(files: &StagedFiles) -> Result<(Manifest, Vec<String>)> {
             {
                 // ONNX protobuf starts with field 1 (ir_version, varint 0x08…).
                 warnings.push(
-                    "the artifact does not look like an ONNX protobuf; the runtime may reject it".to_string(),
+                    "the artifact does not look like an ONNX protobuf; the runtime may reject it"
+                        .to_string(),
                 );
             }
         }
@@ -190,10 +198,7 @@ pub fn validate_staged(files: &StagedFiles) -> Result<(Manifest, Vec<String>)> {
 /// Install validated bytes into `models_root/<id>` atomically:
 /// stage into a sibling temp dir, fsync, then rename into place.
 /// The previous version survives until the final rename.
-pub fn install_staged(
-    models_root: &Path,
-    files: &StagedFiles,
-) -> Result<ImportReport> {
+pub fn install_staged(models_root: &Path, files: &StagedFiles) -> Result<ImportReport> {
     let (manifest, mut warnings) = validate_staged(files)?;
     let target_dir = models_root.join(&manifest.id);
     let replaced_existing = target_dir.exists();
@@ -202,8 +207,12 @@ pub fn install_staged(
     if staging_dir.exists() {
         // Left over from an interrupted import; safe to discard because
         // staging dirs are never the live copy.
-        fs::remove_dir_all(&staging_dir)
-            .with_context(|| format!("could not clean stale staging dir {}", staging_dir.display()))?;
+        fs::remove_dir_all(&staging_dir).with_context(|| {
+            format!(
+                "could not clean stale staging dir {}",
+                staging_dir.display()
+            )
+        })?;
     }
     fs::create_dir_all(&staging_dir)
         .with_context(|| format!("could not create staging dir {}", staging_dir.display()))?;
@@ -241,7 +250,10 @@ pub fn install_staged(
                 let _ = fs::remove_dir_all(&backup);
             }
             fs::rename(&target_dir, &backup).with_context(|| {
-                format!("could not move the previous model out of the way at {}", target_dir.display())
+                format!(
+                    "could not move the previous model out of the way at {}",
+                    target_dir.display()
+                )
             })?;
             if let Err(error) = fs::rename(&staging_dir, &target_dir) {
                 // Roll back: put the previous version back.

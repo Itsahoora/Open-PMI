@@ -92,67 +92,92 @@ def verify_model(model_id: str, models_root: Path, data_dir: Path) -> list[str]:
     manifest_path = models_root / model_id / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
-    session = ort.InferenceSession(
-        str(models_root / model_id / manifest["artifact"]["path"]),
-        providers=["CPUExecutionProvider"],
-    )
-    pipeline = joblib.load(models_root / model_id / "pipeline.joblib")
+    # Training artifacts (model.onnx, pipeline.joblib) beside the manifest
+    # are gitignored and only exist after `npm run train:all`. Fall back to
+    # the committed browser bundle for the ONNX artifact, and degrade to a
+    # manifest + dataset-only verification when the pipeline is absent.
+    artifact_dir = models_root / model_id
+    onnx_path = artifact_dir / manifest["artifact"]["path"]
+    if not onnx_path.exists():
+        browser_dir = PROJECT_ROOT / "public" / "models" / model_id
+        browser_path = browser_dir / manifest["artifact"]["path"]
+        if browser_path.exists():
+            artifact_dir = browser_dir
+            onnx_path = browser_path
+            print(
+                f"note {model_id}: training artifacts absent; verifying the "
+                "committed public/models artifact"
+            )
+        else:
+            problems.append(
+                f"{model_id}: no ONNX artifact in {artifact_dir} or {browser_dir} "
+                "— run npm run train:all"
+            )
+            return problems
+
+    session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+    pipeline_path = models_root / model_id / "pipeline.joblib"
+    pipeline = joblib.load(pipeline_path) if pipeline_path.exists() else None
     df, target_column = load_dataset_for(manifest, data_dir)
 
     # Sample rows from the dataset as raw manifests inputs.
-    input_names = [field["name"] for field in manifest["inputs"]]
     sample_indices = list(range(0, len(df), max(1, len(df) // 32)))[:32]
 
-    mismatches = 0
-    for index in sample_indices:
-        row = df.iloc[index]
-        raw = {}
-        for field in manifest["inputs"]:
-            dataset_column = field.get("label") and None
-            raw[field["name"]] = _raw_value(field, row)
-            del dataset_column
-        # 1. Rebuild the feature vector from the manifest alone.
-        rebuilt = np.asarray(rebuild_features(manifest, raw), dtype=np.float32).reshape(1, -1)
+    if pipeline is None:
+        print(
+            f"note {model_id}: pipeline.joblib is absent — the pipeline replay "
+            "and probability cross-check are skipped; run npm run train:all "
+            "to enable them"
+        )
+    else:
+        mismatches = 0
+        for index in sample_indices:
+            row = df.iloc[index]
+            raw = {}
+            for field in manifest["inputs"]:
+                raw[field["name"]] = _raw_value(field, row)
+            # 1. Rebuild the feature vector from the manifest alone.
+            rebuilt = np.asarray(rebuild_features(manifest, raw), dtype=np.float32).reshape(1, -1)
 
-        # 2. The same row through the scikit-learn pipeline's own transforms.
-        raw_frame = _raw_frame(manifest, row)
-        if model_id == "titanic":
-            state = pipeline
-            matrix = _titanic_matrix(raw_frame, state)
-            expected = state["scaler"].transform(matrix).astype(np.float32)
-        elif model_id == "diabetes":
-            state = pipeline
-            matrix = _diabetes_matrix(raw_frame, state)
-            expected = state["scaler"].transform(matrix).astype(np.float32)
-        else:
-            state = pipeline
-            expected = rebuilt
+            # 2. The same row through the scikit-learn pipeline's own transforms.
+            raw_frame = _raw_frame(manifest, row)
+            if model_id == "titanic":
+                state = pipeline
+                matrix = _titanic_matrix(raw_frame, state)
+                expected = state["scaler"].transform(matrix).astype(np.float32)
+            elif model_id == "diabetes":
+                state = pipeline
+                matrix = _diabetes_matrix(raw_frame, state)
+                expected = state["scaler"].transform(matrix).astype(np.float32)
+            else:
+                state = pipeline
+                expected = rebuilt
 
-        if rebuilt.shape != expected.shape or not np.allclose(rebuilt, expected, atol=1e-5):
-            mismatches += 1
-            if mismatches == 1:
+            if rebuilt.shape != expected.shape or not np.allclose(rebuilt, expected, atol=1e-5):
+                mismatches += 1
+                if mismatches == 1:
+                    problems.append(
+                        f"{model_id}: manifest replay diverged at row {index}: "
+                        f"manifest={rebuilt.tolist()} pipeline={expected.tolist()}"
+                    )
+                continue
+
+            # 3. ONNX output must match the pipeline probability.
+            #    skl2onnx graphs emit [label, probability] outputs in an
+            #    unspecified order — select the probability tensor by shape,
+            #    exactly like the Rust core's output interpreter does.
+            outputs = session.run(None, {"float_input": rebuilt})
+            onnx_probability = _probability_row(outputs)
+            sk_probability = state["model"].predict_proba(expected)[0]
+            if onnx_probability is None or not np.allclose(onnx_probability, sk_probability, atol=1e-4):
                 problems.append(
-                    f"{model_id}: manifest replay diverged at row {index}: "
-                    f"manifest={rebuilt.tolist()} pipeline={expected.tolist()}"
+                    f"{model_id}: ONNX probability {onnx_probability} != "
+                    f"pipeline probability {sk_probability.tolist()} at row {index}"
                 )
-            continue
+                break
 
-        # 3. ONNX output must match the pipeline probability.
-        #    skl2onnx graphs emit [label, probability] outputs in an
-        #    unspecified order — select the probability tensor by shape,
-        #    exactly like the Rust core's output interpreter does.
-        outputs = session.run(None, {"float_input": rebuilt})
-        onnx_probability = _probability_row(outputs)
-        sk_probability = state["model"].predict_proba(expected)[0]
-        if onnx_probability is None or not np.allclose(onnx_probability, sk_probability, atol=1e-4):
-            problems.append(
-                f"{model_id}: ONNX probability {onnx_probability} != "
-                f"pipeline probability {sk_probability.tolist()} at row {index}"
-            )
-            break
-
-    if mismatches == 0:
-        print(f"OK {model_id}: manifest replay matches the pipeline for {len(sample_indices)} rows")
+        if mismatches == 0:
+            print(f"OK {model_id}: manifest replay matches the pipeline for {len(sample_indices)} rows")
 
     # 4. Dataset-wide accuracy against the recorded confusion matrix.
     features = []
@@ -338,7 +363,19 @@ def main() -> int:
         for problem in problems:
             print(f"FAIL {problem}")
         return 1
-    print(f"\nOK — {len(model_ids)} model manifest(s) replay identically to their pipelines.")
+    skipped = [
+        model_id
+        for model_id in model_ids
+        if not (models_root / model_id / "pipeline.joblib").exists()
+    ]
+    if skipped:
+        print(
+            f"\nOK — {len(model_ids)} manifest(s) verified against their ONNX artifacts "
+            f"and datasets; pipeline replay skipped for: {', '.join(skipped)} "
+            "(run npm run train:all to enable it)."
+        )
+    else:
+        print(f"\nOK — {len(model_ids)} model manifest(s) replay identically to their pipelines.")
     return 0
 
 

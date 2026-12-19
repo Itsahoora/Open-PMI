@@ -15,8 +15,9 @@ use anyhow::{bail, Context, Result};
 use serde_json::Value as Json;
 
 use crate::manifest::{
-    ArtifactFormat, ClassLabels, CsvRef, DatasetRef, Encoding, FeatureTransform, FillRule, FillWhen,
-    InputField, InputKind, Manifest, OutputSpec, RuntimeRequirements, TaskKind, TensorSpec,
+    ArtifactFormat, ClassLabels, CsvRef, DatasetRef, Encoding, FeatureTransform, FillRule,
+    FillWhen, InputField, InputKind, Manifest, OutputSpec, RuntimeRequirements, TaskKind,
+    TensorSpec,
 };
 
 /// Canonical id of a legacy model directory.
@@ -102,12 +103,9 @@ pub fn manifest_from_legacy(model_id: &str, document: &Json) -> Result<Manifest>
     let training = document.get("model_config").cloned();
 
     let (inputs, features, csv, class_labels) = match model_id {
-        LEGACY_TITANIC_ID => titanic_contract(
-            &feature_names,
-            &scaler_mean,
-            &scaler_scale,
-            document,
-        )?,
+        LEGACY_TITANIC_ID => {
+            titanic_contract(&feature_names, &scaler_mean, &scaler_scale, document)?
+        }
         LEGACY_DIABETES_ID => diabetes_contract(
             &feature_names,
             &scaler_mean,
@@ -401,9 +399,12 @@ fn titanic_contract(
     };
 
     let class_labels = ClassLabels {
-        map: [("0".to_string(), "Did not survive".to_string()), ("1".to_string(), "Survived".to_string())]
-            .into_iter()
-            .collect(),
+        map: [
+            ("0".to_string(), "Did not survive".to_string()),
+            ("1".to_string(), "Survived".to_string()),
+        ]
+        .into_iter()
+        .collect(),
         positive: Some("Survived".into()),
         negative: Some("Did not survive".into()),
     };
@@ -421,8 +422,16 @@ fn diabetes_contract(
     let spec: &[(&str, &str, &str)] = &[
         ("Pregnancies", "pregnancies", "Number of pregnancies"),
         ("Glucose", "glucose", "Plasma glucose concentration"),
-        ("BloodPressure", "blood_pressure", "Diastolic blood pressure"),
-        ("SkinThickness", "skin_thickness", "Triceps skin fold thickness"),
+        (
+            "BloodPressure",
+            "blood_pressure",
+            "Diastolic blood pressure",
+        ),
+        (
+            "SkinThickness",
+            "skin_thickness",
+            "Triceps skin fold thickness",
+        ),
         ("Insulin", "insulin", "2-hour serum insulin"),
         ("BMI", "bmi", "Body mass index"),
         (
@@ -434,7 +443,7 @@ fn diabetes_contract(
     ];
 
     let mut inputs = Vec::new();
-    for (column, input_name, label) in spec {
+    for (_column, input_name, label) in spec {
         inputs.push(InputField {
             name: input_name.to_string(),
             label: Some(label.to_string()),
@@ -519,12 +528,7 @@ fn number_array(document: &Json, path: &[&str]) -> Result<Vec<f64>> {
     document
         .pointer(&format!("/{}", path.join("/")))
         .and_then(Json::as_array)
-        .map(|values| {
-            values
-                .iter()
-                .filter_map(|value| value.as_f64())
-                .collect()
-        })
+        .map(|values| values.iter().filter_map(|value| value.as_f64()).collect())
         .with_context(|| format!("legacy metadata is missing {}", path.join(".")))
 }
 
@@ -592,9 +596,12 @@ mod tests {
             "imputer": {"columns": ["Glucose"], "medians": [117.0]},
             "disclaimer": "educational only"
         });
-        let manifest =
-            manifest_from_legacy("diabetes", &document).expect("legacy diabetes adapts");
-        let glucose = manifest.features.iter().find(|f| f.name == "Glucose").unwrap();
+        let manifest = manifest_from_legacy("diabetes", &document).expect("legacy diabetes adapts");
+        let glucose = manifest
+            .features
+            .iter()
+            .find(|f| f.name == "Glucose")
+            .unwrap();
         let FillRule { when, value } = glucose.fill.as_ref().expect("glucose fill");
         assert_eq!(*when, FillWhen::MissingOrZero);
         assert_eq!(value.as_f64(), Some(117.0));

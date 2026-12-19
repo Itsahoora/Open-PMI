@@ -39,14 +39,12 @@ behavior), registry scanning (broken entries don't hide healthy ones),
 dataset loading (the real bundled titanic.csv against the legacy
 adapter) and the crash-safe experiment store.
 
-**Status: designed, written and reviewed here; `cargo test` could not be
-executed in the build sandbox (see below) — CI runs them on every
-push.**
+**Status: executed and passing in the verification sandbox — `cargo test` 52/52, `cargo fmt --check` clean, `cargo clippy --all-targets` clean (all findings fixed, no suppressions added). CI runs the same suite on every push.**
 
 ### Frontend
 
 - `npx tsc --noEmit` — clean (strict mode).
-- `npx vitest run` — **34/34 tests pass** (contract twins:
+- `npx vitest run` — **40/40 tests pass** (34 original contract twins + 6 ONNX session-hosting regression tests:
   coerceInput/buildFeatures/interpretOutputs/summarizeBinary/rocCurve/
   PCA determinism, manifest validation, i18n behavior incl. RTL and
   digit formatting, theme system incl. legacy migration, toasts,
@@ -94,6 +92,7 @@ push.**
    preprocessing in every runtime. Fixed in both trainers, the Rust
    legacy adapter and the browser loader; the independent verifier and
    the manifest contract tests now guard it.
+5. **WebGPU (JSEP) build lacks `ai.onnx.ml` operators — the “ERROR_CODE: 6” loading failure.** On WebGPU-capable browsers the provider imported `onnxruntime-web/webgpu`, whose JSEP binary is compiled **without** the `ai.onnx.ml` operator set. Every bundled `TreeEnsembleClassifier` model therefore failed session creation with `No Op registered for TreeEnsembleClassifier with domain_version of 1` (surfaced to users as a hard “Loading failed”). Verified empirically against onnxruntime-web 1.31.1: the JSEP bundle rejects ml opset v1 and v2, while the plain WASM bundle runs all four models; skl2onnx 1.21 emits ml:1 for this op, so re-exporting cannot fix it. The provider now probes WebGPU per model and transparently hosts incompatible models on the full-opset WASM build, recording the reason in diagnostics. Regression-tested in `src/test/runtime.test.ts` and verified in a real headless browser with an injected WebGPU adapter: all four bundled models load and infer; browser results match native onnxruntime CPU (e.g. diabetes 43.9% vs native 43.87%).
 
 ### Real bug found and fixed during verification
 
@@ -111,7 +110,7 @@ honest-capability policy this project follows.
 | Desktop end-to-end run (`npm run tauri:dev`) | Same toolchain blocker above. | CI + developer machines |
 | Signed updater round-trip (real endpoint, real signature) | No signing key pair or HTTPS update endpoint exists for this repository yet; `pubkey`/`endpoints` ship intentionally empty with generation instructions in docs/UPDATES.md. | Release infrastructure setup |
 | Platform installers (Linux/macOS) | No hardware/OS images in this sandbox. | CI artifacts + manual testing |
-| WebGPU inference path | No physical GPU adapter in the sandbox. | A WebGPU-capable machine |
+| WebGPU inference path (real GPU acceleration) | No physical GPU adapter in the sandbox; the failure path was verified instead: the WebGPU import is attempted per model and falls back to WASM when the JSEP build cannot host it (regression-tested). | A WebGPU-capable machine |
 | PWA install prompt | Headless Chromium does not surface the browser install UI; the manifest, service worker, icons and update flow are standards-compliant and were verified structurally (registration, `build-info.json`, `sw.js` precache list). | A real browser |
 
 ## Regression commitments
