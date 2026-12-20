@@ -21,6 +21,7 @@
     "train:all": "npm run train:titanic && npm run train:diabetes && npm run train:extras",
     "verify:manifests": "python python/tools/validate_manifest.py --all src-tauri/models",
     "verify:inference": "python python/tools/verify_manifest_inference.py --all",
+    "verify:training": "python python/tools/verify_training_lifecycle.py",
     "icons": "python python/tools/generate_icons.py",
     "test": "vitest run",
     "test:watch": "vitest",

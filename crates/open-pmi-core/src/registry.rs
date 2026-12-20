@@ -62,49 +62,79 @@ pub fn scan_models_root(models_root: &Path, origin: &str) -> Result<Vec<Registry
         if name.starts_with('.') || name.starts_with("experiments") {
             continue;
         }
-        let entry = match read_model_dir(&dir) {
-            Ok((manifest, artifact_path)) => {
-                let size = std::fs::metadata(&artifact_path).ok().map(|m| m.len());
-                RegistryEntry {
-                    manifest,
-                    status: ModelStatus::Discovered,
-                    origin: origin.to_string(),
-                    artifact_size: size,
-                    error: None,
-                    legacy: !dir.join("manifest.json").is_file(),
-                }
-            }
-            Err(error) => {
-                // `read_model_dir` also fails when only the artifact file
-                // is missing. The manifest alone still describes the model,
-                // so that case is reported as MissingArtifact (the UI can
-                // offer a re-download / re-train) instead of Broken.
-                match parse_model_manifest(&dir) {
-                    Ok(manifest) if artifact_missing(&dir, &manifest).is_some() => RegistryEntry {
-                        manifest,
-                        status: ModelStatus::MissingArtifact,
-                        origin: origin.to_string(),
-                        artifact_size: None,
-                        error: Some(format!("{error:#}")),
-                        legacy: !dir.join("manifest.json").is_file(),
-                    },
-                    // The manifest itself is unusable (or the artifact path
-                    // is illegal): report a placeholder so the directory
-                    // stays visible without hiding the healthy models.
-                    _ => RegistryEntry {
-                        manifest: placeholder_manifest(&name),
-                        status: ModelStatus::Broken,
-                        origin: origin.to_string(),
-                        artifact_size: None,
-                        error: Some(format!("{error:#}")),
-                        legacy: false,
-                    },
-                }
-            }
-        };
-        entries.push(entry);
+        entries.push(read_model_entry(&dir, origin));
     }
     Ok(entries)
+}
+
+/// Read one model directory into a registry entry.
+///
+/// This is the per-directory half of [`scan_models_root`]: the scan walks
+/// a models *root* and calls this for every model subdirectory, while the
+/// desktop shell's single-model refresh (after training or an import
+/// replaced the artifacts) calls it directly on
+/// `models_dir/<model_id>`. A model directory holds files, not model
+/// subdirectories — scanning it as a models root always finds nothing,
+/// which is exactly how a successful retraining used to tombstone the
+/// model it had just produced.
+pub fn read_model_entry(dir: &Path, origin: &str) -> RegistryEntry {
+    let name = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+        .to_string();
+    if !dir.is_dir() {
+        // Honest tombstone for a model removed from disk after it was
+        // registered; the entry stays visible with its error.
+        return RegistryEntry {
+            manifest: placeholder_manifest(&name),
+            status: ModelStatus::Broken,
+            origin: origin.to_string(),
+            artifact_size: None,
+            error: Some(format!("model directory {} is missing", dir.display())),
+            legacy: false,
+        };
+    }
+    match read_model_dir(dir) {
+        Ok((manifest, artifact_path)) => {
+            let size = std::fs::metadata(&artifact_path).ok().map(|m| m.len());
+            RegistryEntry {
+                manifest,
+                status: ModelStatus::Discovered,
+                origin: origin.to_string(),
+                artifact_size: size,
+                error: None,
+                legacy: !dir.join("manifest.json").is_file(),
+            }
+        }
+        Err(error) => {
+            // `read_model_dir` also fails when only the artifact file
+            // is missing. The manifest alone still describes the model,
+            // so that case is reported as MissingArtifact (the UI can
+            // offer a re-download / re-train) instead of Broken.
+            match parse_model_manifest(dir) {
+                Ok(manifest) if artifact_missing(dir, &manifest).is_some() => RegistryEntry {
+                    manifest,
+                    status: ModelStatus::MissingArtifact,
+                    origin: origin.to_string(),
+                    artifact_size: None,
+                    error: Some(format!("{error:#}")),
+                    legacy: !dir.join("manifest.json").is_file(),
+                },
+                // The manifest itself is unusable (or the artifact path
+                // is illegal): report a placeholder so the directory
+                // stays visible without hiding the healthy models.
+                _ => RegistryEntry {
+                    manifest: placeholder_manifest(&name),
+                    status: ModelStatus::Broken,
+                    origin: origin.to_string(),
+                    artifact_size: None,
+                    error: Some(format!("{error:#}")),
+                    legacy: false,
+                },
+            }
+        }
+    }
 }
 
 fn artifact_missing(dir: &Path, manifest: &Manifest) -> Option<PathBuf> {
@@ -219,6 +249,65 @@ mod tests {
     fn scan_of_missing_root_is_empty() {
         let entries = scan_models_root(Path::new("/does/not/exist"), "test").expect("scan");
         assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn read_model_entry_reloads_a_single_model_directory() {
+        // Regression for the retraining lifecycle: the desktop reload
+        // used to scan the model's own directory as a models ROOT. A
+        // model directory holds files, not model subdirectories, so the
+        // scan found nothing and the healthy entry was replaced with a
+        // "model directory is missing" tombstone after every successful
+        // training run — the reported "retrained model cannot be loaded".
+        let root = tempfile::tempdir().expect("tempdir");
+        install_staged(root.path(), &staged_files("titanic")).expect("install");
+        let model_dir = root.path().join("titanic");
+        // The trap, documented: the model dir is not a models root.
+        assert!(scan_models_root(&model_dir, "test")
+            .expect("scan")
+            .is_empty());
+        // The single-directory read returns the healthy entry.
+        let entry = read_model_entry(&model_dir, "test");
+        assert_eq!(entry.manifest.id, "titanic");
+        assert_eq!(entry.status, ModelStatus::Discovered);
+        assert_eq!(entry.artifact_size, Some(b"onnx-bytes".len() as u64));
+        assert!(entry.error.is_none());
+        assert!(!entry.legacy);
+    }
+
+    #[test]
+    fn read_model_entry_flags_a_missing_artifact() {
+        let root = tempfile::tempdir().expect("tempdir");
+        install_staged(root.path(), &staged_files("titanic")).expect("install");
+        std::fs::remove_file(root.path().join("titanic").join("model.onnx")).unwrap();
+        let entry = read_model_entry(&root.path().join("titanic"), "test");
+        assert_eq!(entry.manifest.id, "titanic");
+        assert_eq!(entry.status, ModelStatus::MissingArtifact);
+        assert!(entry.error.is_some());
+    }
+
+    #[test]
+    fn read_model_entry_reports_broken_directories() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let dir = root.path().join("broken");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("manifest.json"), b"{\"schema_version\": 9}").unwrap();
+        let entry = read_model_entry(&dir, "test");
+        assert_eq!(entry.status, ModelStatus::Broken);
+        assert!(entry.error.is_some());
+    }
+
+    #[test]
+    fn read_model_entry_tombstones_removed_directories() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let entry = read_model_entry(&root.path().join("deleted"), "test");
+        assert_eq!(entry.manifest.id, "deleted");
+        assert_eq!(entry.status, ModelStatus::Broken);
+        assert!(entry
+            .error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("missing"));
     }
 
     #[test]

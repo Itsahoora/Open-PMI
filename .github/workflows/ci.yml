@@ -89,6 +89,8 @@ jobs:
         run: |
           pip install onnxruntime
           python python/tools/verify_manifest_inference.py --all
+      - name: Retraining lifecycle (train -> promote -> real inference)
+        run: python python/tools/verify_training_lifecycle.py
       - uses: actions/upload-artifact@v4
         with:
           name: trained-models

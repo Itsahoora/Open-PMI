@@ -211,6 +211,15 @@ impl Engine {
             bail!("no feature rows to score");
         }
         let width = manifest.features.len();
+        if width == 0 {
+            // A manifest without features (e.g. a placeholder from a
+            // broken entry) would otherwise panic on the modulo below;
+            // report it honestly instead.
+            bail!(
+                "model '{}' declares no features; its manifest is incomplete",
+                manifest.id
+            );
+        }
         let flat: Vec<f32> = rows.iter().flat_map(|row| row.iter().copied()).collect();
         if flat.len() % width != 0 {
             bail!("feature rows have inconsistent widths");
