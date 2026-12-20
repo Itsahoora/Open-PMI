@@ -85,6 +85,10 @@ pub fn reload_model(app: &tauri::AppHandle, model_id: &str) {
     // serving the previous model, so it is dropped and lazily reloaded
     // from the fresh entry on the next use.
     let _ = state.engine.unload(model_id);
+    // The `;` is load-bearing: as a tail expression the scrutinee
+    // temporary (holding a write guard borrowed from `state`) would be
+    // dropped after the locals, which is E0597. Same pattern as
+    // `reload_registry` above.
     if let Ok(mut registry) = state.registry.write() {
         match registry
             .iter_mut()
@@ -93,7 +97,7 @@ pub fn reload_model(app: &tauri::AppHandle, model_id: &str) {
             Some(existing) => *existing = entry,
             None => registry.push(entry),
         }
-    }
+    };
 }
 
 impl AppState {
