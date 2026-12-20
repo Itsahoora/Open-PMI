@@ -25,8 +25,8 @@ pub mod preprocess;
 pub mod registry;
 
 pub use artifact::{
-    install_staged, read_model_dir, safe_join, sha256_bytes, sha256_file, validate_staged,
-    ImportReport, StagedFiles,
+    install_staged, promote_trained_dir, read_model_dir, safe_join, sha256_bytes, sha256_file,
+    validate_staged, ImportReport, StagedFiles,
 };
 pub use dataset::{
     load_dataset, summarize_binary, ClassificationSummary, EvalDataset, EvalRow, ScoredRow,
@@ -41,7 +41,7 @@ pub use manifest::{
 };
 pub use output::{interpret_batch, interpret_row, Prediction, RawTensor};
 pub use preprocess::{build_features, coerce_input, RawValue};
-pub use registry::{scan_models_root, ModelStatus, RegistryEntry};
+pub use registry::{read_model_entry, scan_models_root, ModelStatus, RegistryEntry};
 
 /// Semantic version of the application, kept in sync with
 /// package.json / tauri.conf.json.

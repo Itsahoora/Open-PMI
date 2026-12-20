@@ -64,61 +64,34 @@ pub fn reload_registry(app: &tauri::AppHandle) {
     };
 }
 
-/// Re-scan one model directory after training or import and swap the
-/// entry in place, then reload its session if one was resident.
+/// Re-read one model directory after training or an import replaced its
+/// artifacts, swap the entry in place, then drop any resident session so
+/// the next inference loads the fresh artifact instead of silently
+/// reusing the previous model.
+///
+/// This reads the single model *directory* through
+/// [`open_pmi_core::read_model_entry`]. An earlier version scanned it as
+/// a models *root* — a model directory holds files, not model
+/// subdirectories, so the scan always found nothing and replaced the
+/// healthy entry with a "model directory disappeared" tombstone after
+/// every successful training run. That was the root cause of retrained
+/// Titanic/Diabetes models showing up as unavailable.
 pub fn reload_model(app: &tauri::AppHandle, model_id: &str) {
     let state = app.state::<AppState>();
     let dir = state.models_dir.join(model_id);
     let origin = state.models_dir_string();
-    let entry = open_pmi_core::scan_models_root(&dir, &origin)
-        .ok()
-        .and_then(|entries| entries.into_iter().next())
-        .or_else(|| {
-            // The directory may have been removed; keep an honest tombstone.
-            Some(RegistryEntry {
-                manifest: open_pmi_core::Manifest {
-                    schema_version: open_pmi_core::MANIFEST_SCHEMA_VERSION,
-                    id: model_id.to_string(),
-                    name: model_id.to_string(),
-                    description: String::new(),
-                    version: "0.0.0".to_string(),
-                    author: None,
-                    framework: None,
-                    format: open_pmi_core::ArtifactFormat::Onnx,
-                    task: open_pmi_core::TaskKind::BinaryClassification,
-                    tags: vec![],
-                    dataset: None,
-                    inputs: vec![],
-                    features: vec![],
-                    outputs: open_pmi_core::OutputSpec::BinaryProbability {
-                        positive_index: 1,
-                        threshold: 0.5,
-                    },
-                    metrics: None,
-                    training: None,
-                    artifact: None,
-                    runtime: None,
-                    class_labels: open_pmi_core::ClassLabels::default(),
-                    limitations: None,
-                    disclaimer: None,
-                    training_date: None,
-                },
-                status: ModelStatus::Broken,
-                origin,
-                artifact_size: None,
-                error: Some("model directory disappeared".to_string()),
-                legacy: false,
-            })
-        });
-    if let Some(entry) = entry {
-        if let Ok(mut registry) = state.registry.write() {
-            match registry
-                .iter_mut()
-                .find(|existing| existing.manifest.id == model_id)
-            {
-                Some(existing) => *existing = entry,
-                None => registry.push(entry),
-            }
+    let entry = open_pmi_core::read_model_entry(&dir, &origin);
+    // The artifact changed on disk: a resident session would keep
+    // serving the previous model, so it is dropped and lazily reloaded
+    // from the fresh entry on the next use.
+    let _ = state.engine.unload(model_id);
+    if let Ok(mut registry) = state.registry.write() {
+        match registry
+            .iter_mut()
+            .find(|existing| existing.manifest.id == model_id)
+        {
+            Some(existing) => *existing = entry,
+            None => registry.push(entry),
         }
     }
 }

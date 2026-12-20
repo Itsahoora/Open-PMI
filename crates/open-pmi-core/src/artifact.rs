@@ -201,7 +201,6 @@ pub fn validate_staged(files: &StagedFiles) -> Result<(Manifest, Vec<String>)> {
 pub fn install_staged(models_root: &Path, files: &StagedFiles) -> Result<ImportReport> {
     let (manifest, mut warnings) = validate_staged(files)?;
     let target_dir = models_root.join(&manifest.id);
-    let replaced_existing = target_dir.exists();
 
     let staging_dir = models_root.join(format!(".staging-{}", manifest.id));
     if staging_dir.exists() {
@@ -244,26 +243,7 @@ pub fn install_staged(models_root: &Path, files: &StagedFiles) -> Result<ImportR
         }
         let _ = staged_manifest;
 
-        if replaced_existing {
-            let backup = models_root.join(format!(".previous-{}", manifest.id));
-            if backup.exists() {
-                let _ = fs::remove_dir_all(&backup);
-            }
-            fs::rename(&target_dir, &backup).with_context(|| {
-                format!(
-                    "could not move the previous model out of the way at {}",
-                    target_dir.display()
-                )
-            })?;
-            if let Err(error) = fs::rename(&staging_dir, &target_dir) {
-                // Roll back: put the previous version back.
-                let _ = fs::rename(&backup, &target_dir);
-                return Err(error).context("installation failed; the previous model was restored");
-            }
-            let _ = fs::remove_dir_all(&backup);
-        } else if let Err(error) = fs::rename(&staging_dir, &target_dir) {
-            return Err(error).context("could not move the staged model into the registry");
-        }
+        let replaced_existing = swap_into_place(models_root, &staging_dir, &manifest.id)?;
 
         Ok(ImportReport {
             model_id: manifest.id.clone(),
@@ -300,6 +280,90 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/**
+ * Moves a fully validated `staged_dir` onto `models_root/<model_id>`.
+ *
+ * The previous version (if any) is moved aside first and restored if the
+ * swap cannot complete, so a partially installed model can never replace
+ * a working one. Backup directories are removed once the swap has
+ * succeeded.
+ *
+ * Returns whether an existing model was replaced.
+ */
+fn swap_into_place(models_root: &Path, staged_dir: &Path, model_id: &str) -> Result<bool> {
+    let target_dir = models_root.join(model_id);
+    let replaced_existing = target_dir.exists();
+    if replaced_existing {
+        let backup = models_root.join(format!(".previous-{model_id}"));
+        if backup.exists() {
+            let _ = fs::remove_dir_all(&backup);
+        }
+        fs::rename(&target_dir, &backup).with_context(|| {
+            format!(
+                "could not move the previous model out of the way at {}",
+                target_dir.display()
+            )
+        })?;
+        if let Err(error) = fs::rename(staged_dir, &target_dir) {
+            // Roll back: put the previous version back.
+            let _ = fs::rename(&backup, &target_dir);
+            return Err(error).context("installation failed; the previous model was restored");
+        }
+        let _ = fs::remove_dir_all(&backup);
+    } else if let Err(error) = fs::rename(staged_dir, &target_dir) {
+        return Err(error).context("could not move the staged model into the registry");
+    }
+    Ok(replaced_existing)
+}
+
+/// Validate a freshly trained model directory and install it onto
+/// `models_root/<model_id>` atomically.
+///
+/// The desktop training manager runs the Python pipelines with
+/// `--output-dir <models_root>/.staging-<model_id>`, so a training run
+/// never writes into the live model directory. This function is the gate
+/// between a finished training process and registration:
+///
+/// * the staged manifest must parse and the artifact must exist,
+/// * the model must keep its stable identity (`manifest.id` unchanged),
+/// * a declared integrity hash and size must match the actual file,
+/// * only then is the previous model swapped out — with rollback if the
+///   swap itself fails.
+///
+/// Any validation failure leaves the previously installed model
+/// untouched.
+pub fn promote_trained_dir(models_root: &Path, staged_dir: &Path, model_id: &str) -> Result<()> {
+    let (manifest, artifact) = read_model_dir(staged_dir)
+        .with_context(|| format!("the trained output for '{model_id}' did not validate"))?;
+    if manifest.id != model_id {
+        bail!(
+            "retraining must preserve the model identity: expected '{model_id}', the trained manifest declares '{}'",
+            manifest.id
+        );
+    }
+    let artifact_spec = manifest
+        .artifact
+        .as_ref()
+        .with_context(|| "the trained manifest declares no artifact reference")?;
+    if let Some(expected) = artifact_spec.sha256.as_deref() {
+        let actual = sha256_file(&artifact)?;
+        if !actual.eq_ignore_ascii_case(expected) {
+            bail!(
+                "trained artifact integrity check failed for '{model_id}': expected {expected}, found {actual}"
+            );
+        }
+    }
+    if let Some(expected) = artifact_spec.size_bytes {
+        let actual = fs::metadata(&artifact)
+            .with_context(|| format!("could not stat the trained artifact {}", artifact.display()))?
+            .len();
+        if actual != expected {
+            bail!("trained artifact size {actual} does not match the manifest's {expected} bytes");
+        }
+    }
+    swap_into_place(models_root, staged_dir, model_id).map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,10 +375,10 @@ mod tests {
     /// accepted by `validate_staged` for test doubles.
     const STAGED_ARTIFACT_BYTES: &[u8] = b"onnx-model-bytes";
 
-    fn staged_titanic() -> StagedFiles {
+    fn staged_files(id: &str) -> StagedFiles {
         let manifest = json!({
             "schema_version": 1,
-            "id": "import-demo",
+            "id": id,
             "name": "Import Demo",
             "version": "1.0.0",
             "format": "onnx",
@@ -332,6 +396,10 @@ mod tests {
             artifact_bytes: STAGED_ARTIFACT_BYTES.to_vec(),
             sidecars: vec![("pipeline.joblib".to_string(), b"joblib".to_vec())],
         }
+    }
+
+    fn staged_titanic() -> StagedFiles {
+        staged_files("import-demo")
     }
 
     #[test]
@@ -370,6 +438,146 @@ mod tests {
         let mut files = staged_titanic();
         files.manifest_bytes = b"{ not json".to_vec();
         assert!(validate_staged(&files).is_err());
+    }
+
+    /// A staged training layout exactly as the desktop Training Manager
+    /// builds it: `<staging-root>/<model_id>/` with fresh artifacts and a
+    /// manifest pinning the new artifact's hash.
+    fn write_trained_dir(
+        staging_root: &Path,
+        model_id: &str,
+        artifact: &[u8],
+        version: &str,
+    ) -> PathBuf {
+        let dir = staging_root.join(model_id);
+        fs::create_dir_all(&dir).unwrap();
+        let manifest = json!({
+            "schema_version": 1,
+            "id": model_id,
+            "name": "Trained Model",
+            "version": version,
+            "format": "onnx",
+            "task": "binary_classification",
+            "inputs": [{"name": "x", "kind": "float", "required": true}],
+            "features": [{"name": "x", "source": "x", "encoding": "identity"}],
+            "outputs": {"kind": "binary_probability", "positive_index": 1},
+            "artifact": {
+                "path": "model.onnx",
+                "sha256": sha256_bytes(artifact),
+                "size_bytes": artifact.len()
+            }
+        });
+        fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        fs::write(dir.join("model.onnx"), artifact).unwrap();
+        dir
+    }
+
+    #[test]
+    fn promote_installs_a_valid_trained_model_atomically() {
+        let root = tempfile::tempdir().expect("tempdir");
+        install_staged(root.path(), &staged_files("titanic")).expect("bundled baseline");
+        let live = root.path().join("titanic").join("model.onnx");
+        let old = fs::read(&live).unwrap();
+
+        let staging_root = root.path().join(".staging-titanic");
+        let staged = write_trained_dir(&staging_root, "titanic", b"freshly-trained-onnx", "1.3.0");
+        promote_trained_dir(root.path(), &staged, "titanic").expect("promote");
+
+        // The live directory now holds the trained artifact, and the
+        // backup from the swap is gone.
+        let fresh = fs::read(&live).unwrap();
+        assert_eq!(fresh, b"freshly-trained-onnx");
+        assert_ne!(fresh, old);
+        assert!(!root.path().join(".previous-titanic").exists());
+    }
+
+    #[test]
+    fn promote_replaces_repeatedly_and_stays_discoverable() {
+        // Repeated retraining: every promote swaps cleanly and a fresh
+        // registry scan (the application-restart path) finds exactly one
+        // healthy entry carrying the newest manifest.
+        let root = tempfile::tempdir().expect("tempdir");
+        install_staged(root.path(), &staged_files("titanic")).expect("bundled baseline");
+        let staging_root = root.path().join(".staging-titanic");
+
+        for (index, bytes) in [b"retrained-once".as_slice(), b"retrained-twice".as_slice()]
+            .iter()
+            .enumerate()
+        {
+            let staged = write_trained_dir(
+                &staging_root,
+                "titanic",
+                bytes,
+                &format!("1.{}.0", index + 3),
+            );
+            promote_trained_dir(root.path(), &staged, "titanic").expect("promote");
+        }
+
+        assert_eq!(
+            fs::read(root.path().join("titanic").join("model.onnx")).unwrap(),
+            b"retrained-twice"
+        );
+        let entries = crate::registry::scan_models_root(root.path(), "test").expect("scan");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].manifest.id, "titanic");
+        assert_eq!(entries[0].manifest.version, "1.4.0");
+        assert_eq!(entries[0].status, crate::registry::ModelStatus::Discovered);
+    }
+
+    #[test]
+    fn promote_rejects_a_hash_mismatch_without_touching_the_live_model() {
+        let root = tempfile::tempdir().expect("tempdir");
+        install_staged(root.path(), &staged_files("titanic")).expect("bundled baseline");
+        let live = root.path().join("titanic").join("model.onnx");
+        let before = fs::read(&live).unwrap();
+
+        let staging_root = root.path().join(".staging-titanic");
+        let staged = write_trained_dir(&staging_root, "titanic", b"freshly-trained-onnx", "1.3.0");
+        // Tamper: the manifest now pins the hash of different bytes.
+        fs::write(staged.join("model.onnx"), b"tampered-bytes").unwrap();
+
+        let error = promote_trained_dir(root.path(), &staged, "titanic")
+            .expect_err("tampered staging must be rejected");
+        assert!(error.to_string().contains("integrity"), "{error}");
+        // The previously working model is untouched and still loadable.
+        assert_eq!(fs::read(&live).unwrap(), before);
+        assert!(read_model_dir(&root.path().join("titanic")).is_ok());
+    }
+
+    #[test]
+    fn promote_rejects_identity_drift_without_touching_the_live_model() {
+        let root = tempfile::tempdir().expect("tempdir");
+        install_staged(root.path(), &staged_files("titanic")).expect("bundled baseline");
+        let staging_root = root.path().join(".staging-titanic");
+        // The staged directory claims a different model id than the one
+        // being retrained.
+        let staged = write_trained_dir(&staging_root, "titanic-v2", b"onnx-bytes", "1.3.0");
+        let error = promote_trained_dir(root.path(), &staged, "titanic")
+            .expect_err("identity drift must be rejected");
+        assert!(error.to_string().contains("identity"), "{error}");
+        assert!(read_model_dir(&root.path().join("titanic")).is_ok());
+    }
+
+    #[test]
+    fn promote_rejects_a_missing_artifact_without_touching_the_live_model() {
+        let root = tempfile::tempdir().expect("tempdir");
+        install_staged(root.path(), &staged_files("titanic")).expect("bundled baseline");
+        let staging_root = root.path().join(".staging-titanic");
+        let staged = write_trained_dir(&staging_root, "titanic", b"onnx-bytes", "1.3.0");
+        fs::remove_file(staged.join("model.onnx")).unwrap();
+        assert!(promote_trained_dir(root.path(), &staged, "titanic").is_err());
+        assert!(read_model_dir(&root.path().join("titanic")).is_ok());
+    }
+
+    #[test]
+    fn promote_fails_clearly_when_the_staged_directory_is_missing() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let absent = root.path().join(".staging-titanic").join("titanic");
+        assert!(promote_trained_dir(root.path(), &absent, "titanic").is_err());
     }
 
     #[test]

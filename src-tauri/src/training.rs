@@ -325,6 +325,37 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
         return Ok(());
     }
 
+    // Train into an isolated staging root: the live model directory is
+    // only replaced after the fresh output fully validates (below), so
+    // a failed run can never destroy the previously working model.
+    let staging_root = models_dir.join(format!(".staging-{model_id}"));
+    if let Err(error) = std::fs::remove_dir_all(&staging_root) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            fail_job(
+                app,
+                &job,
+                &model_id,
+                format!(
+                    "could not reset the training staging directory {}: {error}",
+                    staging_root.display()
+                ),
+            );
+            return Ok(());
+        }
+    }
+    if let Err(error) = std::fs::create_dir_all(&staging_root) {
+        fail_job(
+            app,
+            &job,
+            &model_id,
+            format!(
+                "could not create the training staging directory {}: {error}",
+                staging_root.display()
+            ),
+        );
+        return Ok(());
+    }
+
     let mut command = Command::new(&python.executable);
     for argument in &python.prefix {
         command.arg(argument);
@@ -334,7 +365,7 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
         .arg("--data-dir")
         .arg(&data_dir)
         .arg("--output-dir")
-        .arg(&models_dir)
+        .arg(&staging_root)
         .current_dir(script_path.parent().unwrap_or(std::path::Path::new(".")))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -467,15 +498,27 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
         return Ok(());
     }
 
-    // Validate the produced artifacts before declaring success.
-    let output_dir = models_dir.join(&model_id);
-    match open_pmi_core::read_model_dir(&output_dir)
-        .map_err(|error| format!("{error:#}"))
-        .and_then(|(manifest, artifact)| {
-            let hash = open_pmi_core::sha256_file(&artifact).ok();
-            Ok((manifest, hash))
-        })
-    {
+    // Validate the produced artifacts before declaring success and,
+    // when training ran in the staging root, swap them into the live
+    // models directory atomically. A custom or older script that wrote
+    // straight into the live directory is validated in place without
+    // the staged swap.
+    let staged_dir = locate_staged_dir(&staging_root, &model_id);
+    let output_dir = staged_dir
+        .clone()
+        .unwrap_or_else(|| models_dir.join(&model_id));
+
+    let outcome = validate_trained_output(&output_dir).and_then(|(manifest, hash)| {
+        if let Some(dir) = staged_dir.as_ref() {
+            register_trained_output(&state, dir, &model_id, &manifest)?;
+        }
+        Ok((manifest, hash))
+    });
+    if staged_dir.is_some() {
+        // Staging is never the live copy; any leftover is discarded.
+        let _ = std::fs::remove_dir_all(&staging_root);
+    }
+    match outcome {
         Ok((manifest, hash)) => {
             let log_tail = job.lock().map(|inner| inner.log_tail.join("\n")).ok();
             let record = ExperimentRecord {
@@ -504,7 +547,7 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
                     .and_then(|training| training.get("random_seed"))
                     .and_then(Json::as_i64),
                 metrics: manifest.metrics.clone(),
-                artifact_hash: hash,
+                artifact_hash: Some(hash),
                 lineage: experiment_lineage(&manifest),
                 log_tail,
                 error: None,
@@ -527,11 +570,86 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
                 app,
                 &job,
                 &model_id,
-                format!("training output validation failed: {error}"),
+                format!("training output validation failed: {error:#}"),
             );
         }
     }
     Ok(())
+}
+
+/// Where a finished training pipeline wrote its output: the model
+/// directory inside the staging root, a single sibling when the script
+/// used a different directory name, or `None` when the script wrote
+/// directly into the live models directory (custom or older pipelines).
+fn locate_staged_dir(staging_root: &std::path::Path, model_id: &str) -> Option<std::path::PathBuf> {
+    let expected = staging_root.join(model_id);
+    if expected.is_dir() {
+        return Some(expected);
+    }
+    let mut directories: Vec<std::path::PathBuf> = std::fs::read_dir(staging_root)
+        .ok()?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    if directories.len() == 1 {
+        return directories.pop();
+    }
+    None
+}
+
+/// Validate one finished training output: the manifest must parse, the
+/// artifact must exist, and a declared integrity hash must match the
+/// actual file. A successful process exit code alone proves nothing.
+fn validate_trained_output(
+    dir: &std::path::Path,
+) -> Result<(open_pmi_core::Manifest, String), anyhow::Error> {
+    let (manifest, artifact) = open_pmi_core::read_model_dir(dir)
+        .with_context(|| format!("training output {} did not validate", dir.display()))?;
+    let actual = open_pmi_core::sha256_file(&artifact)?;
+    if let Some(expected) = manifest.artifact.as_ref().and_then(|a| a.sha256.as_deref()) {
+        if !actual.eq_ignore_ascii_case(expected) {
+            bail!(
+                "training output integrity check failed: manifest expects {expected}, found {actual}"
+            );
+        }
+    }
+    Ok((manifest, actual))
+}
+
+/// Gate a validated, staged training output into the live registry:
+/// keep the model's stable identity, prove the fresh artifact actually
+/// loads in the real engine, then swap it in atomically. Any failure
+/// leaves the previously installed model untouched.
+fn register_trained_output(
+    state: &crate::state::AppState,
+    staged_dir: &std::path::Path,
+    model_id: &str,
+    manifest: &open_pmi_core::Manifest,
+) -> Result<(), anyhow::Error> {
+    if manifest.id != model_id {
+        bail!(
+            "retraining must preserve the model identity: expected '{model_id}', the fresh manifest declares '{}'",
+            manifest.id
+        );
+    }
+    // Prove the fresh artifact loads through the real engine before the
+    // previous model is replaced. Without a runtime library this check
+    // is honestly skipped; the promote step still validates structure
+    // and integrity.
+    if state.engine.runtime_status().is_ok() {
+        let entry = open_pmi_core::read_model_entry(staged_dir, &staged_dir.display().to_string());
+        state
+            .engine
+            .load(&entry)
+            .with_context(|| format!("the trained model '{model_id}' could not be loaded"))?;
+        // The staging session would keep pointing at the staging
+        // directory; drop it so the next use loads lazily from the final
+        // location.
+        let _ = state.engine.unload(model_id);
+    }
+    open_pmi_core::promote_trained_dir(&state.models_dir, staged_dir, model_id)
+        .with_context(|| format!("could not install the trained model '{model_id}'"))
 }
 
 fn experiment_lineage(manifest: &open_pmi_core::Manifest) -> Vec<LineageNode> {
