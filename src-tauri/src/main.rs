@@ -41,7 +41,8 @@ fn main() {
             let dev_root = find_project_root();
             let app_data_dir = app.path().app_data_dir().ok();
 
-            let models_dir = prepare_models_dir(app_data_dir.clone(), &resource_dir, dev_root.as_deref());
+            let models_dir =
+                prepare_models_dir(app_data_dir.clone(), &resource_dir, dev_root.as_deref());
             let training_dir = resolve_training_dir(&resource_dir, dev_root.as_deref());
             let data_dir = resolve_data_dir(&resource_dir, dev_root.as_deref());
             let experiments_path = experiments_path_for(app_data_dir.as_deref(), &models_dir);
@@ -110,7 +111,16 @@ fn experiments_path_for(app_data_dir: Option<&Path>, models_dir: &Path) -> PathB
 }
 
 /// Locate the repository root in development (markers: data/titanic.csv).
+///
+/// Only meaningful for dev builds: a packaged app walking up from its
+/// install directory could otherwise mistake any user-writable ancestor
+/// directory that happens to contain `data/titanic.csv` for the project
+/// root and seed models/training scripts/data from it. Release builds
+/// only ever use the bundled resources.
 fn find_project_root() -> Option<PathBuf> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
     let mut starts = Vec::new();
     if let Ok(current_dir) = std::env::current_dir() {
         starts.push(current_dir);
@@ -193,7 +203,12 @@ fn prepare_models_dir(
             // imported models are sacred. An *incomplete* destination
             // (no model.onnx) cannot be a working model, so the baseline
             // is seeded over it: without that repair, one interrupted
-            // first launch would leave the model missing forever.
+            // first launch would leave the model missing forever. Only
+            // files that are actually missing are copied — an existing
+            // manifest/metadata is the user's (possibly retrained)
+            // version and is never overwritten, and each file lands via
+            // the atomic writer so an interrupted repair leaves no
+            // half-written artifact behind.
             let destination_complete = destination.join("model.onnx").is_file()
                 && (destination.join("manifest.json").is_file()
                     || destination.join("metadata.json").is_file());
@@ -203,10 +218,30 @@ fn prepare_models_dir(
             if fs::create_dir_all(&destination).is_err() {
                 continue;
             }
-            for file_name in ["model.onnx", "manifest.json", "metadata.json", "pipeline.joblib"] {
+            for file_name in [
+                "model.onnx",
+                "manifest.json",
+                "metadata.json",
+                "pipeline.joblib",
+            ] {
                 let from = path.join(file_name);
-                if from.is_file() {
-                    let _ = fs::copy(&from, destination.join(file_name));
+                let to = destination.join(file_name);
+                if !from.is_file() || to.is_file() {
+                    continue;
+                }
+                match fs::read(&from) {
+                    Ok(bytes) => {
+                        if let Err(error) = open_pmi_core::write_atomic(&to, &bytes) {
+                            eprintln!(
+                                "could not seed {} into {}: {error}",
+                                from.display(),
+                                to.display()
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("could not read {}: {error}", from.display());
+                    }
                 }
             }
         }

@@ -9,7 +9,7 @@
 //! * the detected Python interpreter.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 use serde_json::{json, Value as Json};
 use tauri::Manager;
@@ -77,6 +77,13 @@ pub fn reload_registry(app: &tauri::AppHandle) {
 /// Titanic/Diabetes models showing up as unavailable.
 pub fn reload_model(app: &tauri::AppHandle, model_id: &str) {
     let state = app.state::<AppState>();
+    // A model id is joined onto the models root; refuse anything that is
+    // not a plain slug so a caller can never point the reload at a
+    // directory outside it.
+    if !open_pmi_core::is_valid_model_id(model_id) {
+        eprintln!("reload_model refused an invalid model id: {model_id}");
+        return;
+    }
     let dir = state.models_dir.join(model_id);
     // The entry's origin is the model's own directory: the engine joins
     // it with the manifest's relative artifact path, so anything else
@@ -98,7 +105,20 @@ pub fn reload_model(app: &tauri::AppHandle, model_id: &str) {
             .find(|existing| existing.manifest.id == model_id)
         {
             Some(existing) => *existing = entry,
-            None => registry.push(entry),
+            None => {
+                // Only adopt the entry when the model directory actually
+                // exists: a reload of an unknown id must not plant a
+                // permanent "broken" tombstone that survives until the
+                // next restart.
+                if dir.is_dir() {
+                    registry.push(entry);
+                } else {
+                    eprintln!(
+                        "reload_model: no directory {} to reload; the registry is unchanged",
+                        dir.display()
+                    );
+                }
+            }
         }
     };
 }
@@ -121,5 +141,3 @@ pub fn entry_with_status(engine: &Engine, entry: &RegistryEntry) -> RegistryEntr
     }
     copy
 }
-
-pub type SharedState = Arc<Mutex<()>>;

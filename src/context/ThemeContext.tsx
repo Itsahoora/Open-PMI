@@ -16,14 +16,18 @@ const SEASONAL_DEFAULT: Theme = 'polar';
 
 function readStoredTheme(): Theme {
   if (typeof window === 'undefined') return SEASONAL_DEFAULT;
-  const stored = window.localStorage.getItem(STORAGE_KEY);
-  if (stored === 'polar' || stored === 'observatory' || stored === 'daylight') return stored;
-  // Legacy single-light/dark themes map onto the permanent alternatives
-  // so pre-Polar installations keep a working, non-seasonal appearance.
-  for (const key of LEGACY_KEYS) {
-    const legacy = window.localStorage.getItem(key);
-    if (legacy === 'fluent') return 'daylight';
-    if (legacy === 'retro') return 'polar';
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    if (stored === 'polar' || stored === 'observatory' || stored === 'daylight') return stored;
+    // Legacy single-light/dark themes map onto the permanent alternatives
+    // so pre-Polar installations keep a working, non-seasonal appearance.
+    for (const key of LEGACY_KEYS) {
+      const legacy = window.localStorage.getItem(key);
+      if (legacy === 'fluent') return 'daylight';
+      if (legacy === 'retro') return 'polar';
+    }
+  } catch {
+    // Storage disabled: keep the seasonal default.
   }
   return SEASONAL_DEFAULT;
 }

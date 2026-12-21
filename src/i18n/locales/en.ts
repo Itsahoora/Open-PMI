@@ -225,6 +225,7 @@ export const en = {
   'training.startLrTitanic': 'Train in-browser logistic regression (Titanic)',
   'training.startLrDiabetes': 'Train in-browser logistic regression (Diabetes)',
   'training.queue': 'Job queue',
+  'training.jobsCount': '{count} job(s)',
   'training.noJobs': 'No training jobs yet',
   'training.cancel': 'Cancel',
   'training.clearFinished': 'Clear finished',

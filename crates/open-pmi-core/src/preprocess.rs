@@ -95,6 +95,11 @@ pub fn coerce_input(field: &InputField, value: Option<&Json>) -> Result<RawValue
             if number.fract() != 0.0 {
                 bail!("input '{}' must be a whole number", field.name);
             }
+            // `as i64` saturates silently on overflow; reject instead so a
+            // garbage input (1e300) is an honest error, not i64::MAX.
+            if !(i64::MIN as f64..=i64::MAX as f64).contains(&number) {
+                bail!("input '{}' is out of the 64-bit integer range", field.name);
+            }
             let int = number as i64;
             check_range(field, number)?;
             Ok(RawValue::Integer(int))
@@ -197,7 +202,11 @@ fn encode_feature(
             let text = filled
                 .as_str()
                 .with_context(|| "one-hot feature needs a categorical source")?;
-            Ok(if text.eq_ignore_ascii_case(category) {
+            // Full Unicode folding, matching acceptance validation
+            // (manifest.rs and the categorical branch above): an ASCII-only
+            // compare here would accept e.g. 'ÉLITE' as valid input but
+            // then encode it as 0 — silently wrong features.
+            Ok(if text.to_lowercase() == category.to_lowercase() {
                 1.0
             } else {
                 0.0
@@ -348,5 +357,26 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("no fill rule"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod integer_range_tests {
+    use super::*;
+    use crate::manifest::tests::minimal_manifest;
+    use serde_json::json;
+
+    #[test]
+    fn rejects_integers_outside_the_i64_range() {
+        // Regression: `as i64` saturates silently, turning 1e300 into
+        // i64::MAX — wrong data with no error. Now it is rejected.
+        let mut manifest = minimal_manifest();
+        manifest.inputs[0].kind = InputKind::Integer;
+        manifest.inputs[0].min = None;
+        manifest.inputs[0].max = None;
+        let error = build_features(&manifest, &json!({ "size": 1e300, "color": "red" }))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("out of the 64-bit integer range"), "{error}");
     }
 }

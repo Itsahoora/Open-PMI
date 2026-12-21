@@ -252,27 +252,28 @@ impl ExperimentStore {
     }
 
     pub fn get(&self, id: &str) -> Result<Option<ExperimentRecord>> {
-        Ok(self
-            .list()?
-            .into_iter()
-            .find(|record| record.id == id)
-            .map(|mut r| {
-                r.lineage = r.lineage.clone();
-                r
-            }))
+        Ok(self.list()?.into_iter().find(|record| record.id == id))
     }
 }
 
 /// Generate a time-ordered, lexically unique run id.
+///
+/// Uses the full nanosecond timestamp plus a process-wide monotonic
+/// counter: truncating to the low 24 bits collided for starts exactly
+/// k·16,777,216 ns apart (two rapid enqueues shared one job id, and
+/// cancellation would then only ever hit the first).
 pub fn generate_run_id(prefix: &str) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let suffix = format!("{nanos:x}");
-    let tail: String = suffix.chars().rev().take(6).collect();
-    format!("{prefix}-{}", tail)
+    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+    // Full timestamp + per-process counter: collision-free for any two
+    // calls, however close together.
+    format!("{prefix}-{nanos:x}-{count:x}")
 }
 
 #[cfg(test)]

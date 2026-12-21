@@ -46,13 +46,15 @@ def train_model(
     positive_label: str,
     negative_label: str,
     tags: list[str],
+    output_root: Path,
+    data_root: Path,
 ) -> None:
     feature_names = [re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") for name in frame.columns]
     samples = pd.DataFrame(frame.to_numpy(dtype=np.float64), columns=feature_names)
     labels = (np.asarray(target) == positive_class).astype(np.int64)
     samples["target"] = labels
 
-    data_directory = PROJECT_ROOT / "data"
+    data_directory = data_root
     public_data_directory = PROJECT_ROOT / "public" / "data"
     data_directory.mkdir(parents=True, exist_ok=True)
     public_data_directory.mkdir(parents=True, exist_ok=True)
@@ -87,7 +89,7 @@ def train_model(
         "confusion_matrix": confusion_matrix(y_test, predictions).tolist(),
     }
 
-    model_directory = PROJECT_ROOT / "src-tauri" / "models" / model_id
+    model_directory = output_root / model_id
     model_directory.mkdir(parents=True, exist_ok=True)
     joblib.dump({"model": model}, model_directory / "pipeline.joblib")
     artifact_path = model_directory / "model.onnx"
@@ -152,18 +154,36 @@ def train_model(
         class_labels={"map": {"0": negative_label, "1": positive_label}, "positive": positive_label, "negative": negative_label},
         tags=tags,
         limitations="Educational benchmark trained on a small public dataset; not suitable for consequential decisions.",
-        training_date=datetime.now(timezone.utc).isoformat(),
+        training_date=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     )
     write_manifest(manifest, model_directory)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train the Iris and Wine example models.")
-    parser.parse_args()
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        help="Root data directory for the emitted CSVs (defaults to the repository data directory).",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        help="Root output directory; artifacts are written to <output-dir>/<model-id>.",
+    )
+    args = parser.parse_args()
+    data_root = args.data_dir.resolve() if args.data_dir else PROJECT_ROOT / "data"
+    output_root = (
+        args.output_dir.resolve()
+        if args.output_dir
+        else PROJECT_ROOT / "src-tauri" / "models"
+    )
     progress("load", 10, "loading scikit-learn's bundled public datasets")
 
     iris = load_iris(as_frame=True)
     train_model(
+        output_root=output_root,
+        data_root=data_root,
         model_id="iris-setosa",
         display_name="Iris Setosa Predictor",
         description="Classifies whether an Iris flower is Setosa from four measured sepal and petal dimensions.",
@@ -179,6 +199,8 @@ def main() -> None:
 
     wine = load_wine(as_frame=True)
     train_model(
+        output_root=output_root,
+        data_root=data_root,
         model_id="wine-class",
         display_name="Wine Class Predictor",
         description="Classifies whether a wine sample belongs to class 0 using 13 measured chemical properties.",

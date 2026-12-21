@@ -46,13 +46,22 @@ export function TrainingPage() {
 
   const cancel = async (jobId: string) => {
     if (!provider) return;
-    await provider.cancelTraining(jobId);
+    try {
+      await provider.cancelTraining(jobId);
+    } catch (error) {
+      toast({ title: t('toast.trainingFailed'), body: String(error), variant: 'error' });
+    }
     await refresh();
   };
 
   const clearFinished = async () => {
     if (!provider) return;
-    await provider.clearFinishedTraining();
+    try {
+      await provider.clearFinishedTraining();
+    } catch (error) {
+      toast({ title: t('toast.trainingFailed'), body: String(error), variant: 'error' });
+      return;
+    }
     await refreshExperiments();
     await refresh();
   };
@@ -124,7 +133,7 @@ export function TrainingPage() {
           eyebrow="queue"
           className="lg:col-span-7"
           actions={
-            <span className="text-xs text-polar-muted">{t('catalog.count', { count: String(jobs.length) })}</span>
+            <span className="text-xs text-polar-muted">{t('training.jobsCount', { count: String(jobs.length) })}</span>
           }
         >
           {jobs.length === 0 ? (

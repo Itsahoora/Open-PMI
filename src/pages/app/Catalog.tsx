@@ -42,7 +42,6 @@ export function CatalogPage() {
   const entries = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return registry.filter((entry) => {
-      if (entry.status === 'broken' && statusFilter !== 'all' && statusFilter !== 'broken') return false;
       if (taskFilter !== 'all' && entry.manifest.task !== taskFilter) return false;
       if (statusFilter !== 'all' && entry.status !== statusFilter) return false;
       if (!needle) return true;
@@ -153,7 +152,6 @@ export function CatalogPage() {
           }}
         />
       )}
-      {provider && <span hidden>{provider.id}</span>}
     </>
   );
 }
@@ -267,17 +265,25 @@ function ImportDialog({
 
   const runPreview = async () => {
     if (!provider || !manifest || !artifact) return;
-    const payload: ImportPayload = {
-      manifest: new Uint8Array(await manifest.arrayBuffer()),
-      artifact: new Uint8Array(await artifact.arrayBuffer()),
-      sidecars: await Promise.all(
-        sidecars.map(async (file) => ({
-          name: file.name,
-          bytes: new Uint8Array(await file.arrayBuffer()),
-        })),
-      ),
-    };
-    setPreview(await provider.importPreview(payload));
+    try {
+      const payload: ImportPayload = {
+        manifest: new Uint8Array(await manifest.arrayBuffer()),
+        artifact: new Uint8Array(await artifact.arrayBuffer()),
+        sidecars: await Promise.all(
+          sidecars.map(async (file) => ({
+            name: file.name,
+            bytes: new Uint8Array(await file.arrayBuffer()),
+          })),
+        ),
+      };
+      setPreview(await provider.importPreview(payload));
+    } catch (error) {
+      // The companion-engine and desktop providers rethrow transport
+      // errors here (unlike the browser provider, which reports them in
+      // the preview object). Surface them instead of silently leaving
+      // the review step empty.
+      toast({ title: t('toast.importFailed'), body: String(error), variant: 'error' });
+    }
   };
 
   const install = async () => {
@@ -471,7 +477,7 @@ function FileDrop({
       <span className="text-polar-accent-strong">{icon}</span>
       <span className="min-w-0">
         <span className="block text-sm truncate">{file ? file.name : label}</span>
-        <span className="block text-xs text-polar-muted truncate">{file ? hint : hint}</span>
+        <span className="block text-xs text-polar-muted truncate">{hint}</span>
       </span>
       <input
         ref={inputRef}
@@ -483,6 +489,10 @@ function FileDrop({
         onChange={(event) => {
           const files = Array.from(event.target.files ?? []);
           if (files.length > 0) onSelect(files);
+          // Reset the input so picking the same file again (after the
+          // user removed it or edited it on disk) still fires `change`:
+          // browsers suppress the event when the value is unchanged.
+          event.target.value = '';
         }}
       />
       {file && (

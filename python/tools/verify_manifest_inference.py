@@ -90,7 +90,10 @@ def load_dataset_for(manifest: dict, data_dir: Path) -> tuple[pd.DataFrame, str]
 def verify_model(model_id: str, models_root: Path, data_dir: Path) -> list[str]:
     problems: list[str] = []
     manifest_path = models_root / model_id / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        return [f"{manifest_path}: unreadable manifest ({error})"]
 
     # Training artifacts (model.onnx, pipeline.joblib) beside the manifest
     # are gitignored and only exist after `npm run train:all`. Fall back to

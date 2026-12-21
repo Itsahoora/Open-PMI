@@ -46,9 +46,33 @@ jobs:
           name: web-app
           path: dist
 
+  verify:
+    name: Verify (Rust contracts · manifests · inference)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Core Rust contracts (tests + clippy + fmt)
+        working-directory: crates/open-pmi-core
+        run: |
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo fmt --all --check
+      - name: Manifest + inference verification
+        run: |
+          pip install -r python/requirements.txt
+          python python/tools/validate_manifest.py --all src-tauri/models
+          pip install onnxruntime==1.31.0
+          python python/tools/verify_manifest_inference.py --all
+      - name: Training lifecycle (staged promote, tamper rejection)
+        run: python python/tools/verify_training_lifecycle.py
+
   desktop:
     name: Desktop (${{ matrix.label }})
-    needs: web
+    needs: [web, verify]
     strategy:
       fail-fast: false
       matrix:
@@ -128,7 +152,7 @@ jobs:
         with:
           tagName: ${{ needs.web.outputs.release_tag }}
           releaseName: 'Open-PMI ${{ needs.web.outputs.release_tag }} — Polar Observatory'
-          releaseBody: 'See the assets for Windows, Linux and macOS installers. The web app is also deployed from this release.'
+          releaseBody: 'See the assets for Windows, Linux and macOS installers. The web app is deployed separately from the repository main branch.'
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: false

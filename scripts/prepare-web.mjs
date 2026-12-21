@@ -34,8 +34,15 @@ function copyOrt() {
     'ort-wasm-simd-threaded.mjs',
     'ort-wasm-simd-threaded.wasm',
   ].filter((file) => existsSync(join(source, file)));
-  // Remove stale runtime variants from earlier runs (asyncify/jspi/…)
-  // so exactly the referenced set ships in the build.
+  if (files.length === 0) {
+    // A silent zero-file copy would let the cleanup below empty
+    // public/ort and ship a build with no WASM runtime at all.
+    throw new Error(
+      'onnxruntime-web is installed but none of the expected WASM files ' +
+        'were found in its dist directory — the package layout must have ' +
+        'changed; refusing to ship a browser bundle without a runtime.',
+    );
+  }
   for (const stale of readdirSync(target)) {
     if (/^ort-wasm.*\.(mjs|wasm|js|map)$/.test(stale) && !files.includes(stale)) {
       rmSync(join(target, stale));
@@ -58,7 +65,7 @@ function copyModels() {
     const artifact = join(modelSource, 'model.onnx');
     if (!existsSync(manifest) || !existsSync(artifact)) {
       console.warn(
-        `public/models: '${entry.name}' has no trained artifacts; run npm run train:${entry.name}.`,
+        `public/models: '${entry.name}' has no trained artifacts; run npm run train:all (titanic/diabetes directly, iris-setosa/wine-class via train:extras).`,
       );
       continue;
     }

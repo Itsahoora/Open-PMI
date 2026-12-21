@@ -29,16 +29,7 @@ const LEGACY_DIABETES_ID: &str = "diabetes";
 /// `model_id` is the directory name; the document must carry a
 /// recognized `model_name`.
 pub fn manifest_from_legacy(model_id: &str, document: &Json) -> Result<Manifest> {
-    let feature_names: Vec<String> = document
-        .get("feature_names")
-        .and_then(Json::as_array)
-        .map(|features| {
-            features
-                .iter()
-                .filter_map(|value| value.as_str().map(str::to_string))
-                .collect()
-        })
-        .with_context(|| "legacy metadata has no feature_names")?;
+    let feature_names = string_array(document, &["feature_names"])?;
     if feature_names.is_empty() {
         bail!("legacy metadata has an empty feature_names list");
     }
@@ -516,33 +507,65 @@ fn scale_at(
     index: usize,
 ) -> Result<Option<crate::manifest::ScaleParams>> {
     match (means.get(index), scales.get(index)) {
-        (Some(mean), Some(std)) if *std > 0.0 => Ok(Some(crate::manifest::ScaleParams {
-            mean: *mean,
-            std: *std,
-        })),
+        (Some(mean), Some(std)) if *std > 0.0 && std.is_finite() => {
+            Ok(Some(crate::manifest::ScaleParams {
+                mean: *mean,
+                std: *std,
+            }))
+        }
+        // A non-positive or non-finite std is rejected, not silently
+        // dropped: v1 manifests refuse it in validation (manifest.rs),
+        // so silently skipping standardization here would make a
+        // malformed legacy file produce wrong predictions instead of
+        // an honest error. The length cross-check below reports the
+        // misalignment; this arm keeps the two policies consistent.
+        (Some(_), Some(std)) if !std.is_finite() || *std <= 0.0 => {
+            bail!("legacy metadata declares a non-positive or non-finite std at index {index}")
+        }
         _ => Ok(None),
     }
 }
 
+/// Read an array of numbers, failing on any non-numeric entry. Wrong-typed
+/// entries must be an error, not silently dropped: `filter_map(as_f64)`
+/// would shrink the array and silently realign the remaining values with
+/// the wrong features (misaligned standardization → wrong predictions).
 fn number_array(document: &Json, path: &[&str]) -> Result<Vec<f64>> {
-    document
+    let values = document
         .pointer(&format!("/{}", path.join("/")))
         .and_then(Json::as_array)
-        .map(|values| values.iter().filter_map(|value| value.as_f64()).collect())
-        .with_context(|| format!("legacy metadata is missing {}", path.join(".")))
+        .with_context(|| format!("legacy metadata is missing {}", path.join(".")))?;
+    values
+        .iter()
+        .map(|value| {
+            value.as_f64().with_context(|| {
+                format!(
+                    "legacy metadata {} contains a non-numeric entry",
+                    path.join(".")
+                )
+            })
+        })
+        .collect()
 }
 
+/// Read an array of strings, failing on any non-string entry (same
+/// alignment rationale as `number_array`).
 fn string_array(document: &Json, path: &[&str]) -> Result<Vec<String>> {
-    document
+    let values = document
         .pointer(&format!("/{}", path.join("/")))
         .and_then(Json::as_array)
-        .map(|values| {
-            values
-                .iter()
-                .filter_map(|value| value.as_str().map(str::to_string))
-                .collect()
+        .with_context(|| format!("legacy metadata is missing {}", path.join(".")))?;
+    values
+        .iter()
+        .map(|value| {
+            value.as_str().map(str::to_string).with_context(|| {
+                format!(
+                    "legacy metadata {} contains a non-string entry",
+                    path.join(".")
+                )
+            })
         })
-        .with_context(|| format!("legacy metadata is missing {}", path.join(".")))
+        .collect()
 }
 
 #[cfg(test)]
@@ -621,5 +644,50 @@ mod tests {
         let mut document = legacy_titanic();
         document["scaler"]["mean"] = json!([1.0, 2.0]);
         assert!(manifest_from_legacy("titanic", &document).is_err());
+    }
+
+    #[test]
+    fn rejects_non_numeric_scaler_entries() {
+        // Regression: `filter_map(as_f64)` used to silently drop "x",
+        // shrinking the array and silently realigning the remaining
+        // means/scales with the wrong features.
+        let mut document = legacy_titanic();
+        document["scaler"]["mean"] = json!(["x", 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+        let error = manifest_from_legacy("titanic", &document)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("non-numeric"), "{error}");
+    }
+
+    #[test]
+    fn rejects_non_string_feature_names() {
+        let mut document = legacy_titanic();
+        document["feature_names"] = json!([
+            1,
+            "Age",
+            "SibSp",
+            "Parch",
+            "Fare",
+            "Sex_male",
+            "Embarked_Q",
+            "Embarked_S"
+        ]);
+        let error = manifest_from_legacy("titanic", &document)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("non-string"), "{error}");
+    }
+
+    #[test]
+    fn rejects_non_positive_std() {
+        // Regression: a zero std used to be silently skipped (dropping
+        // standardization) while v1 manifests reject it; the policies
+        // must agree and fail closed.
+        let mut document = legacy_titanic();
+        document["scaler"]["scale"] = json!([1.0, 0.0, 1.0, 1.0, 10.0, 0.5, 0.5, 0.5]);
+        let error = manifest_from_legacy("titanic", &document)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("non-positive"), "{error}");
     }
 }

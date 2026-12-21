@@ -10,8 +10,15 @@
 //! A candidate only counts when `--version` succeeds.
 
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
+
+/// How long a candidate interpreter gets to answer `--version` before it
+/// is considered broken. Without this, a hanging `python` shim on PATH
+/// would freeze app startup forever (the probe runs synchronously in
+/// `setup`).
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PythonCommand {
@@ -27,38 +34,55 @@ impl PythonCommand {
     pub fn probe() -> Option<PythonCommand> {
         candidates()
             .into_iter()
-            .find(|candidate| candidate.works())
-            .map(|candidate| candidate.with_version())
+            .find_map(|candidate| probe_candidate(&candidate))
     }
+}
 
-    fn works(&self) -> bool {
-        Command::new(&self.executable)
-            .args(&self.prefix)
-            .arg("--version")
-            .output()
-            .map(|output| output.status.success())
-            .unwrap_or(false)
+/// Run `--version` with a timeout and return the filled command when the
+/// interpreter answers. The version string is parsed from the same run —
+/// the previous implementation ran every candidate twice.
+fn probe_candidate(candidate: &PythonCommand) -> Option<PythonCommand> {
+    let mut command = Command::new(&candidate.executable);
+    command.args(&candidate.prefix).arg("--version");
+    let output = run_with_timeout(command, PROBE_TIMEOUT)?;
+    if !output.status.success() {
+        return None;
     }
+    let text = String::from_utf8(output.stdout)
+        .ok()
+        .filter(|text| !text.trim().is_empty())
+        .or_else(|| String::from_utf8(output.stderr).ok())?
+        .trim()
+        .to_string();
+    if text.is_empty() {
+        return None;
+    }
+    let mut filled = candidate.clone();
+    filled.version = text;
+    Some(filled)
+}
 
-    fn with_version(mut self) -> PythonCommand {
-        let version = Command::new(&self.executable)
-            .args(&self.prefix)
-            .arg("--version")
-            .output()
-            .ok()
-            .and_then(|output| String::from_utf8(output.stdout).ok())
-            .or_else(|| {
-                Command::new(&self.executable)
-                    .args(&self.prefix)
-                    .arg("--version")
-                    .output()
-                    .ok()
-                    .and_then(|output| String::from_utf8(output.stderr).ok())
-            })
-            .map(|text| text.trim().to_string())
-            .unwrap_or_else(|| "unknown".to_string());
-        self.version = version;
-        self
+/// Run a command to completion, killing it when it exceeds `timeout`.
+fn run_with_timeout(mut command: Command, timeout: Duration) -> Option<std::process::Output> {
+    let start = Instant::now();
+    let mut child = command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .ok()?;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return child.wait_with_output().ok(),
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(_) => return None,
+        }
     }
 }
 

@@ -39,7 +39,7 @@ behavior), registry scanning (broken entries don't hide healthy ones),
 dataset loading (the real bundled titanic.csv against the legacy
 adapter) and the crash-safe experiment store.
 
-**Status: executed and passing in the verification sandbox — `cargo test` 52/52, `cargo fmt --check` clean, `cargo clippy --all-targets` clean (all findings fixed, no suppressions added). CI runs the same suite on every push.**
+**Status: executed and passing in the verification sandbox — `cargo test` 71/71, `cargo fmt --check` clean (both crates), `cargo clippy --all-targets -- -D warnings` clean. CI runs the same test + clippy + fmt gates on every push and pull request; the release workflow additionally requires them before any installer is built.**
 
 ### Frontend
 
@@ -167,3 +167,21 @@ Python verifier, and the vitest suite for the TS twins. Retraining
 regenerates both projects with **identical semantics** (same split seed,
 same imputation/scaling rules) — verified by the metric comparison in
 `verify_manifest_inference.py`.
+
+## Cross-runtime numerical agreement (full audit, 2026-12)
+
+The same Titanic inputs (pclass=3, sex=male, age=30, sibsp=0, parch=0,
+fare=32, embarked=S) were scored through all three execution runtimes
+against the identical committed artifact:
+
+| Runtime | Library | positive probability |
+| --- | --- | --- |
+| Native desktop engine (`engine.rs`, `ort` api-23 bindings) | ONNX Runtime 1.31.0 (linux-x64) | 0.3533 |
+| Python verifier (onnxruntime) | ONNX Runtime 1.31.0 | 0.3533 |
+| Browser (real WASM session via headless Chromium) | onnxruntime-web WASM | 0.353 |
+
+All three agree within 1e-4; the browser value is the same computation
+rounded for display. The full audit's browser run also confirmed: the
+app boots, the registry lists all four models, a real WASM session
+loads, and in-browser inference returns in ~57 ms with no console
+errors.

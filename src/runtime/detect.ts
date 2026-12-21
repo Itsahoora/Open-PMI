@@ -44,8 +44,12 @@ export function desktopLandingTarget(hash: string, isDesktop: boolean): string |
 
 export function engineCompanionUrl(): string | null {
   if (typeof window === 'undefined') return null;
-  const fromSettings = window.localStorage.getItem('open-pmi-engine-url');
-  if (fromSettings && fromSettings.trim()) return fromSettings.trim();
+  try {
+    const fromSettings = window.localStorage.getItem('open-pmi-engine-url');
+    if (fromSettings && fromSettings.trim()) return fromSettings.trim();
+  } catch {
+    // Storage disabled: behave as if no engine is configured.
+  }
   return null;
 }
 

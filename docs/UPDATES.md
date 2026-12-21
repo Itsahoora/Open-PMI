@@ -22,9 +22,9 @@ Implemented with the official Tauri 2 updater plugin
   (`com.minilab.mini`) is unchanged, so installed data continues to
   resolve. The seeded-baseline logic never overwrites existing model
   directories.
-- Channels: the `channels` map in the release workflow marks builds as
-  `stable` or `beta`; point the app's endpoints at whichever channel you
-  want to track.
+- Channels: there is exactly one channel today — every draft release is
+  published as the latest stable. If beta channels are ever introduced,
+  the release workflow and this document must be updated together.
 
 ### Generating signing keys
 

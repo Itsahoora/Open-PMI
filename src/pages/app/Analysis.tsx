@@ -17,7 +17,7 @@ import { ErrorNote, GlassButton, Instrument, PageHeader } from '../../design/pri
 export function AnalysisPage() {
   const { t, formatNumber } = useI18n();
   const [dataset, setDataset] = useState<(typeof BUNDLED_DATASETS)[number]>('titanic.csv');
-  const { bundle, error, loading } = useDataset(dataset);
+  const { bundle, error, loading, reload } = useDataset(dataset);
 
   const strongestPairs = useMemo(() => {
     if (!bundle) return [];
@@ -56,7 +56,7 @@ export function AnalysisPage() {
           <div className="frost-spinner" />
         </div>
       )}
-      {!loading && error && <ErrorNote message={error} />}
+      {!loading && error && <ErrorNote message={error} onRetry={reload} />}
       {!loading && !error && bundle && (
         <div className="grid gap-4 lg:grid-cols-12">
           <Instrument title={t('analysis.summary')} eyebrow="dataset" className="lg:col-span-4">

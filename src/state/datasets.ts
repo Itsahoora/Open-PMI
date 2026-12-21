@@ -4,7 +4,7 @@
  * workspace visualizes. All computation happens locally from real data.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRuntime } from '../runtime/context';
 import { computePca, parseCsv, parseNumberCell } from '../runtime/models';
 
@@ -125,13 +125,19 @@ export function useDataset(name: (typeof BUNDLED_DATASETS)[number]) {
   const [bundle, setBundle] = useState<DatasetBundle | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // Sequence guard: when provider/dataset change quickly, only the
+  // newest request may set state — a slow stale response would
+  // otherwise overwrite the newer bundle.
+  const requestSeq = useRef(0);
 
   const load = useCallback(async () => {
     if (!provider) return;
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError(null);
     try {
       const text = await provider.readDataset(name);
+      if (seq !== requestSeq.current) return;
       const parsed = parseCsv(text);
       const rows: DatasetRow[] = parsed.rows.map((row) => {
         const typed: DatasetRow = {};
@@ -159,9 +165,10 @@ export function useDataset(name: (typeof BUNDLED_DATASETS)[number]) {
         },
       });
     } catch (cause) {
+      if (seq !== requestSeq.current) return;
       setError(String(cause));
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }, [provider, name]);
 

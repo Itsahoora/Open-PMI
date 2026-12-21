@@ -14,7 +14,7 @@ Thank you for improving the observatory. A few ground rules:
 
 ```bash
 npx tsc --noEmit          # types
-npm run test              # vitest (34 tests)
+npm run test              # vitest (60 tests)
 npm run train:all         # both pipelines end-to-end
 npm run verify:manifests  # schema-1 contract
 npm run verify:inference  # manifest replay vs scikit-learn + ONNX

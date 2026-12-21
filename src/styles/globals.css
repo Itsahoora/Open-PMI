@@ -873,6 +873,42 @@ body {
   animation: toast-in 200ms var(--ease-glass);
 }
 
+.toast-dismiss {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border: none;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--polar-muted, inherit);
+  cursor: pointer;
+  transition: background 140ms var(--ease-glass), color 140ms var(--ease-glass);
+}
+
+.toast-dismiss:hover,
+.toast-dismiss:focus-visible {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
+}
+
+.toast .polar-button-ghost {
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 0.45rem;
+  padding: 0.18rem 0.6rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.toast .polar-button-ghost:hover,
+.toast .polar-button-ghost:focus-visible {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
 .toast-leave {
   animation: toast-out 180ms var(--ease-glass) forwards;
 }

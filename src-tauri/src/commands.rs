@@ -17,6 +17,16 @@ use crate::engine::InferenceResult;
 use crate::state::{entry_with_status, AppState};
 use crate::training::{JobSnapshot, TrainingSpec};
 
+/// Refuse a model id before it is joined onto a filesystem path anywhere.
+fn require_valid_model_id(model_id: &str) -> Result<(), String> {
+    if !open_pmi_core::is_valid_model_id(model_id) {
+        return Err(format!(
+            "model id '{model_id}' is not a lowercase [a-z0-9-] slug"
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct AppInfo {
@@ -43,10 +53,7 @@ pub fn app_info() -> AppInfo {
 /// List every registered model with its live session status.
 #[tauri::command]
 pub fn registry_list(state: State<'_, AppState>) -> Result<Vec<RegistryEntry>, String> {
-    let registry = state
-        .registry
-        .read()
-        .map_err(|error| error.to_string())?;
+    let registry = state.registry.read().map_err(|error| error.to_string())?;
     Ok(registry
         .iter()
         .map(|entry| entry_with_status(&state.engine, entry))
@@ -54,10 +61,7 @@ pub fn registry_list(state: State<'_, AppState>) -> Result<Vec<RegistryEntry>, S
 }
 
 #[tauri::command]
-pub fn model_get(
-    state: State<'_, AppState>,
-    model_id: String,
-) -> Result<RegistryEntry, String> {
+pub fn model_get(state: State<'_, AppState>, model_id: String) -> Result<RegistryEntry, String> {
     state
         .registry
         .read()
@@ -70,15 +74,19 @@ pub fn model_get(
 
 /// Load one model's session (lazy; idempotent).
 #[tauri::command]
-pub fn model_load(
+pub async fn model_load(
     state: State<'_, AppState>,
     model_id: String,
 ) -> Result<RegistryEntry, String> {
-    let entry = state.registry_entry(&model_id).ok_or_else(|| {
-        format!("no model registered as '{model_id}'")
-    })?;
+    require_valid_model_id(&model_id)?;
+    let entry = state
+        .registry_entry(&model_id)
+        .ok_or_else(|| format!("no model registered as '{model_id}'"))?;
     if entry.status == ModelStatus::Broken {
-        return Err(entry.error.clone().unwrap_or_else(|| "model is broken".to_string()));
+        return Err(entry
+            .error
+            .clone()
+            .unwrap_or_else(|| "model is broken".to_string()));
     }
     state
         .engine
@@ -89,11 +97,15 @@ pub fn model_load(
 
 /// Unload one model's session, releasing memory.
 #[tauri::command]
-pub fn model_unload(
+pub async fn model_unload(
     state: State<'_, AppState>,
     model_id: String,
 ) -> Result<RegistryEntry, String> {
-    state.engine.unload(&model_id).map_err(|error| error.to_string())?;
+    require_valid_model_id(&model_id)?;
+    state
+        .engine
+        .unload(&model_id)
+        .map_err(|error| error.to_string())?;
     state
         .registry_entry(&model_id)
         .map(|entry| entry_with_status(&state.engine, &entry))
@@ -102,11 +114,12 @@ pub fn model_unload(
 
 /// Reload after the artifact changed on disk (training, import).
 #[tauri::command]
-pub fn model_reload(
+pub async fn model_reload(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     model_id: String,
 ) -> Result<RegistryEntry, String> {
+    require_valid_model_id(&model_id)?;
     crate::state::reload_model(&app, &model_id);
     let entry = state
         .registry_entry(&model_id)
@@ -121,11 +134,12 @@ pub fn model_reload(
 /// The generic inference contract: validate raw inputs against the
 /// manifest, build features, run the session, interpret the outputs.
 #[tauri::command]
-pub fn run_inference(
+pub async fn run_inference(
     state: State<'_, AppState>,
     model_id: String,
     inputs: Json,
 ) -> Result<InferenceResult, String> {
+    require_valid_model_id(&model_id)?;
     let entry = state
         .registry_entry(&model_id)
         .ok_or_else(|| format!("no model registered as '{model_id}'"))?;
@@ -155,11 +169,12 @@ pub struct EvaluationRun {
 /// Run the model over its referenced dataset and compute the summary
 /// from real outputs. `limit` caps the number of rows evaluated.
 #[tauri::command]
-pub fn evaluate_model(
+pub async fn evaluate_model(
     state: State<'_, AppState>,
     model_id: String,
     limit: Option<usize>,
 ) -> Result<EvaluationRun, String> {
+    require_valid_model_id(&model_id)?;
     let entry = state
         .registry_entry(&model_id)
         .ok_or_else(|| format!("no model registered as '{model_id}'"))?;
@@ -169,8 +184,8 @@ pub fn evaluate_model(
             .load(&entry)
             .map_err(|error| format!("{error:#}"))?;
     }
-    let dataset = load_dataset(&state.data_dir, &entry.manifest)
-        .map_err(|error| format!("{error:#}"))?;
+    let dataset =
+        load_dataset(&state.data_dir, &entry.manifest).map_err(|error| format!("{error:#}"))?;
     let limit = limit.unwrap_or(usize::MAX);
 
     // Build feature rows; preprocessing errors skip rows honestly.
@@ -187,11 +202,25 @@ pub fn evaluate_model(
         return Err("no dataset rows could be preprocessed for this model".to_string());
     }
 
-    let feature_rows: Vec<Vec<f32>> = prepared.iter().map(|(_, features)| features.clone()).collect();
+    let feature_rows: Vec<Vec<f32>> = prepared
+        .iter()
+        .map(|(_, features)| features.clone())
+        .collect();
     let predictions = state
         .engine
         .run_rows(&entry.manifest, feature_rows)
         .map_err(|error| format!("{error:#}"))?;
+    // The batch must be scored completely: a model whose output row count
+    // differs from its input row count must not silently shrink the
+    // evaluation to whatever `zip` happens to pair up.
+    if predictions.len() != prepared.len() {
+        return Err(format!(
+            "the model returned {} predictions for {} input rows; refusing to \
+             evaluate a partial batch",
+            predictions.len(),
+            prepared.len()
+        ));
+    }
 
     let mut scored_rows: Vec<ScoredRow> = Vec::with_capacity(predictions.len());
     let mut row_json = Vec::with_capacity(predictions.len());
@@ -212,7 +241,9 @@ pub fn evaluate_model(
     }
     let summary = summarize_binary(&scored_rows);
     let metrics_note = if skipped > 0 {
-        Some(format!("{skipped} dataset rows were skipped during preprocessing"))
+        Some(format!(
+            "{skipped} dataset rows were skipped during preprocessing"
+        ))
     } else {
         None
     };
@@ -244,7 +275,7 @@ pub struct Sidecar {
 /// Import a model after validating the manifest, the artifact integrity
 /// hash and the contract. Installation is atomic.
 #[tauri::command]
-pub fn model_import(
+pub async fn model_import(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     payload: ImportPayload,
@@ -258,8 +289,8 @@ pub fn model_import(
             .map(|sidecar| (sidecar.name, sidecar.bytes))
             .collect(),
     };
-    let report =
-        open_pmi_core::install_staged(&state.models_dir, &files).map_err(|error| format!("{error:#}"))?;
+    let report = open_pmi_core::install_staged(&state.models_dir, &files)
+        .map_err(|error| format!("{error:#}"))?;
     // Register the new model immediately.
     crate::state::reload_model(&app, &report.model_id);
     Ok(report)
@@ -267,9 +298,7 @@ pub fn model_import(
 
 /// Check what an import would do without installing anything.
 #[tauri::command]
-pub fn model_import_preview(
-    payload: ImportPayload,
-) -> Result<serde_json::Value, String> {
+pub async fn model_import_preview(payload: ImportPayload) -> Result<serde_json::Value, String> {
     let files = StagedFiles {
         manifest_bytes: payload.manifest,
         artifact_bytes: payload.artifact,
@@ -309,7 +338,10 @@ pub fn training_start(
 
 #[tauri::command]
 pub fn training_cancel(state: State<'_, AppState>, job_id: String) -> Result<bool, String> {
-    state.training.cancel(&job_id).map_err(|error| error.to_string())
+    state
+        .training
+        .cancel(&job_id)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -337,7 +369,9 @@ pub fn experiments_list(
 }
 
 #[tauri::command]
-pub fn diagnostics(state: State<'_, AppState>) -> Result<crate::diagnostics::DiagnosticsReport, String> {
+pub fn diagnostics(
+    state: State<'_, AppState>,
+) -> Result<crate::diagnostics::DiagnosticsReport, String> {
     Ok(crate::diagnostics::build(
         &state,
         open_pmi_core::APP_VERSION,
@@ -347,13 +381,8 @@ pub fn diagnostics(state: State<'_, AppState>) -> Result<crate::diagnostics::Dia
 
 /// Read a bundled dataset CSV as text (for the Dataset Observatory).
 #[tauri::command]
-pub fn read_dataset(state: State<'_, AppState>, name: String) -> Result<DatasetText, String> {
-    let allowed = [
-        "titanic.csv",
-        "diabetes.csv",
-        "iris-setosa.csv",
-        "wine-class.csv",
-    ];
+pub async fn read_dataset(state: State<'_, AppState>, name: String) -> Result<DatasetText, String> {
+    let allowed: Vec<&str> = crate::training::ALLOWED_DATASETS.to_vec();
     if !allowed.contains(&name.as_str()) {
         return Err(format!(
             "dataset '{name}' is not bundled; available: {}",

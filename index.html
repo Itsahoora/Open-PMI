@@ -16,6 +16,37 @@
     />
   </head>
   <body>
+    <script>
+      // Pre-paint preference sync (stored by ThemeContext / I18nProvider):
+      // without this, returning daylight/English users got a flash of the
+      // midnight RTL default while the SPA booted.
+      (function () {
+        try {
+          var theme = localStorage.getItem('open-pmi-theme');
+          var locale = localStorage.getItem('open-pmi-locale') || localStorage.getItem('mini-ai-lab-locale');
+          var motion = localStorage.getItem('open-pmi-motion');
+          var legacy = localStorage.getItem('mini-ai-lab-theme') || localStorage.getItem('open-pmi-old-theme');
+          if (!theme && legacy === 'fluent') theme = 'daylight';
+          if (!theme && legacy === 'retro') theme = 'polar';
+          var root = document.documentElement;
+          var themes = { polar: 'polar-theme', observatory: 'observatory-theme', daylight: 'daylight-theme' };
+          if (theme && themes[theme]) {
+            root.className = root.className
+              .split(/\s+/)
+              .filter(function (c) { return c && !/-theme$/.test(c); })
+              .concat(themes[theme])
+              .join(' ');
+          }
+          if (locale === 'en' || locale === 'fa') {
+            root.lang = locale;
+            root.dir = locale === 'fa' ? 'rtl' : 'ltr';
+          }
+          root.dataset.motion = motion === 'reduced' ? 'reduced' : 'full';
+        } catch (error) {
+          /* storage unavailable: keep the document defaults */
+        }
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

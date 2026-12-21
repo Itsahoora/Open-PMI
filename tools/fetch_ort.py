@@ -196,7 +196,7 @@ def download(version: str, target: str) -> Path:
     destination = Path(tempfile.mkdtemp()) / name
     print(f"Downloading {url}")
     try:
-        with urllib.request.urlopen(url) as response, destination.open("wb") as file:
+        with urllib.request.urlopen(url, timeout=60) as response, destination.open("wb") as file:
             shutil.copyfileobj(response, file)
     except urllib.error.HTTPError as error:
         if error.code == 404:
@@ -284,11 +284,18 @@ def verify_library_arch(path: Path, machine: str) -> str:
 
     This is the guard against packaging an arm64 dylib inside an x86_64
     app (or vice versa) when cross-building on a host of the other
-    architecture.
+    architecture. Architectures are compared as whole tokens — substring
+    matching would let an `x86_64` binary satisfy an `x86` expectation.
     """
     expected = EXPECTED_ARCHES.get(machine, machine)
     found = library_arch(path)
-    if expected not in found:
+    # Normalize both sides to a set of architecture tokens: plain arches
+    # are a single token, `universal[a,b]` splits into its slices.
+    found_tokens = {
+        token.strip()
+        for token in found.replace("universal[", " ").replace("]", " ").replace(",", " ").split()
+    }
+    if expected not in found_tokens:
         raise SystemExit(
             f"{path.name} contains {found!r} code, but the target needs {expected!r}.\n"
             "Refusing to install a library for the wrong architecture — pass the "

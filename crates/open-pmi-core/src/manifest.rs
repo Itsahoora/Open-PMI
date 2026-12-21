@@ -367,7 +367,7 @@ impl Manifest {
                 if !source
                     .options
                     .iter()
-                    .any(|option| option.eq_ignore_ascii_case(category))
+                    .any(|option| option.to_lowercase() == category.to_lowercase())
                 {
                     bail!(
                         "feature '{}' encodes category '{}' which is not an option of input '{}'",
@@ -451,6 +451,14 @@ fn validate_artifact_path(value: &str) -> Result<()> {
     Ok(())
 }
 
+/// Validate one model id the same way `Manifest::validate` does, as a
+/// standalone check for command boundaries (training specs, reloads) —
+/// a model id is later joined onto filesystem paths, so it must be a
+/// plain lowercase slug before any path is built from it.
+pub fn is_valid_model_id(value: &str) -> bool {
+    validate_slug(value).is_ok()
+}
+
 fn validate_slug(value: &str) -> Result<()> {
     let valid = value.len() <= 64
         && !value.is_empty()
@@ -478,11 +486,17 @@ fn validate_slug_loose(value: &str) -> Result<()> {
     Ok(())
 }
 
-/// Accepts `major.minor.patch` with an optional pre-release suffix.
-/// Not a full semver implementation; deliberately permissive for
-/// artifacts produced by external trainers.
+/// Accepts `major.minor.patch` with an optional pre-release suffix
+/// (e.g. `1.2.0-rc.1`, `0.9.0-beta`). Not a full semver implementation;
+/// deliberately permissive for artifacts produced by external trainers —
+/// the same shape the browser twin accepts
+/// (`/^\d+\.\d+\.\d+(-[\w.]+)?$/` in models.ts's twin contract).
 fn semver_loose(value: &str) -> bool {
-    let mut parts = value.splitn(3, '.');
+    let (core, suffix) = match value.split_once('-') {
+        Some((core, suffix)) => (core, Some(suffix)),
+        None => (value, None),
+    };
+    let mut parts = core.splitn(3, '.');
     let mut numeric = 0;
     for part in parts.by_ref() {
         if part.is_empty() || !part.chars().all(|c| c.is_ascii_digit()) {
@@ -490,7 +504,18 @@ fn semver_loose(value: &str) -> bool {
         }
         numeric += 1;
     }
-    numeric == 3
+    if numeric != 3 {
+        return false;
+    }
+    match suffix {
+        Some(suffix) => {
+            !suffix.is_empty()
+                && suffix
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
+        }
+        None => true,
+    }
 }
 
 #[cfg(test)]
@@ -594,6 +619,24 @@ pub(crate) mod tests {
         let mut manifest = minimal_manifest();
         manifest.version = "one".into();
         assert!(manifest.validate().is_err());
+    }
+
+    #[test]
+    fn accepts_pre_release_versions() {
+        // Regression: the documented contract accepts an optional
+        // pre-release suffix; the parser used to reject `1.2.0-rc.1`.
+        for version in ["1.2.0-rc.1", "0.9.0-beta", "2.0.0-alpha.3"] {
+            let mut manifest = minimal_manifest();
+            manifest.version = version.into();
+            manifest
+                .validate()
+                .unwrap_or_else(|error| panic!("rejected {version}: {error}"));
+        }
+        for version in ["1.2.0-", "1.2.0-rc!", "1.2", "1.x.0"] {
+            let mut manifest = minimal_manifest();
+            manifest.version = version.into();
+            assert!(manifest.validate().is_err(), "accepted {version}");
+        }
     }
 
     #[test]

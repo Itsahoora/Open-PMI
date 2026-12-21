@@ -36,7 +36,7 @@ files during the migration window.
     "description": "…",
     "csv": {
       "file": "titanic.csv",
-      "column_map": { "survived": "Survived", "pclass": "Pclass", "…": "…" },
+      "column_map": { "survived": "survived", "pclass": "pclass", "…": "…" },
       "target_column": "Survived"
     }
   },

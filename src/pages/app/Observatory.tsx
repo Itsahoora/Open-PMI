@@ -31,8 +31,13 @@ export function ObservatoryPage() {
     (entry) => entry.status === 'broken' || entry.status === 'missing_artifact',
   );
   const totalArtifacts = registry.reduce((sum, entry) => sum + (entry.artifact_size ?? 0), 0);
+  // A note is a warning only when it states an actual failure: the
+  // runtime has no inference at all, or the message names one. Healthy
+  // informational notes (runtime versions, `ready`, `connected to …`)
+  // must not render as amber warnings.
+  const FAILURE_MARKERS = /not |unavailable|failed|cannot|error|missing|no /i;
   const warnings = (capabilities?.inferenceNotes ?? []).filter(
-    (note) => !note.toLowerCase().includes('ready'),
+    (note) => capabilities?.inference === false || FAILURE_MARKERS.test(note),
   );
 
   return (

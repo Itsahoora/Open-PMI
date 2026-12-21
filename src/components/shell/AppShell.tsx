@@ -49,6 +49,11 @@ const destinations: RailDestination[] = [
   { to: '/app/settings', labelKey: 'nav.settings', hintKey: 'nav.settings.hint', icon: Settings2 },
 ];
 
+function isApplePlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /mac|iphone|ipad|ipod/i.test(navigator.userAgent) || navigator.platform?.toUpperCase().includes('MAC');
+}
+
 export function AppShell() {
   const { t, locale, dir } = useI18n();
   const { capabilities, registry, jobs } = useRuntime();
@@ -187,7 +192,7 @@ export function AppShell() {
           <span className="dock-separator" aria-hidden="true" />
           <button type="button" className="polar-btn polar-btn-ghost px-1.5 py-0.5 text-xs" onClick={openPalette}>
             <Command size={11} />
-            <span className="palette-key">Ctrl K</span>
+            <span className="palette-key">{isApplePlatform() ? '\u2318K' : 'Ctrl K'}</span>
           </button>
         </footer>
       </div>

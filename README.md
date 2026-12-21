@@ -201,9 +201,9 @@ and the application routes under `/app/*`.
 
 ### Prerequisites
 
-- **Node.js 20.19+** or **22.12+**
+- **Node.js 22.12+** (24.x is pinned via `.nvmrc`; Node 20 lacks `Map.groupBy`, which vitest 5 needs)
 - **Rust stable**
-- **Python 3.10+**
+- **Python 3.12** (3.10.12+ works; the training requirements are pinned to the versions that reproduce the committed artifacts)
 - [Tauri platform prerequisites](https://tauri.app/start/prerequisites/)
 
 ### Desktop
@@ -251,9 +251,12 @@ available only in the desktop shell.
 | `npm run tauri:build` | Build desktop bundles |
 | `npm run train:titanic` | Train the Titanic model |
 | `npm run train:diabetes` | Train the Diabetes model |
-| `npm run train:all` | Train both bundled models |
+| `npm run train:extras` | Train the Iris and Wine models |
+| `npm run train:all` | Train all four bundled models |
 | `npm run verify:manifests` | Validate model manifests |
 | `npm run verify:inference` | Verify manifest inference |
+| `npm run verify:training` | Verify the retraining lifecycle |
+| `npm run icons` | Regenerate PNG icons |
 
 ---
 
@@ -293,7 +296,8 @@ For security reports, read [`SECURITY.md`](SECURITY.md).
 |:--|:--|:--:|:--|:--|
 | Windows 10/11 x64 | Bundled DLL | ✔ | MSI / NSIS | **Primary** |
 | Linux x64 | `fetch_ort.py` | ✔ | DEB / AppImage | Buildable, unverified |
-| macOS ARM64 | `fetch_ort.py` | ✔ | DMG | Buildable, unverified |
+| macOS ARM64 | `fetch_ort.py` (1.31.0) | ✔ | DMG | Buildable, unverified |
+| macOS x64 (Intel) | `fetch_ort.py` (1.23.2) | ✔ | DMG | Buildable, unverified |
 | Modern PWA browser | ONNX Runtime Web | ✔ | Installable | Browser-verified |
 
 See [`docs/PLATFORMS.md`](docs/PLATFORMS.md) for the honest verification matrix.

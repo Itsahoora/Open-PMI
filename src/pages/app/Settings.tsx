@@ -5,6 +5,7 @@
  */
 
 import React, { useState } from 'react';
+import { versionInfo } from '../../pwa/version';
 import { CheckCircle2, Circle, Download, Globe2, Snowflake, MoonStar, Sun } from 'lucide-react';
 import { useI18n, localeNames, type Locale } from '../../i18n';
 import { useTheme, type AmbientMotion, type Theme } from '../../context/ThemeContext';
@@ -31,7 +32,7 @@ export function SettingsPage() {
   );
 
   const isDesktop = capabilities?.runtime === 'tauri-desktop';
-  const appVersion = (window as unknown as { __APP_VERSION__?: string }).__APP_VERSION__ ?? '0.2.0';
+  const appVersion = versionInfo.version;
 
   const checkUpdate = async () => {
     if (!provider) return;

@@ -68,7 +68,10 @@ pub fn scan_models_root(models_root: &Path) -> Result<Vec<RegistryEntry>> {
             .and_then(|n| n.to_str())
             .unwrap_or_default()
             .to_string();
-        if name.starts_with('.') || name.starts_with("experiments") {
+        // Hidden directories (staging, backups) and the experiments root
+        // are not models. Only the exact name is excluded — a model
+        // legitimately called "experiments-analysis" must stay visible.
+        if name.starts_with('.') || name == "experiments" {
             continue;
         }
         entries.push(read_model_entry(&dir));
@@ -154,9 +157,11 @@ pub fn read_model_entry(dir: &Path) -> RegistryEntry {
 fn artifact_missing(dir: &Path, manifest: &Manifest) -> Option<PathBuf> {
     match manifest.artifact.as_ref() {
         Some(artifact) => {
+            // An illegal path is reported as-is (missing): falling back to
+            // a raw join would let a crafted manifest probe files outside
+            // the model directory.
             let path = crate::artifact::safe_join(dir, &artifact.path)
-                .ok()
-                .unwrap_or_else(|| dir.join(&artifact.path));
+                .unwrap_or_else(|_| dir.join("<illegal-artifact-path>"));
             if path.is_file() {
                 None
             } else {
