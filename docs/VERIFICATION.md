@@ -102,6 +102,50 @@ instead of falling back. The browser provider now probes for a **real
 adapter** before choosing execution providers — an example of the
 honest-capability policy this project follows.
 
+### Native runtime strategy (api-23 bindings, ONNX Runtime 1.23.2 on macOS Intel)
+
+The release workflow's macOS Intel build failed with HTTP 404: ONNX
+Runtime 1.31.0 publishes no `osx-x86_64` archive at all. The fix —
+compile the Rust `ort` crate against C API 23 and pin per-target runtime
+versions (1.23.2 for macOS x64, 1.31.0 elsewhere) — was verified end to
+end:
+
+- **Compilation with `api-23`**: `cargo check` of the full Tauri shell
+  compiles cleanly against `ort 2.0.0-rc.15` + `api-23` (this sandbox:
+  pkg-config stubs for the GTK stack; CI re-verifies on Windows and the
+  release matrix on all three OSes). No API the shell uses
+  (sessions, tensors, `init_from`, `preload_dylib`) is gated above
+  api-23 in this ort release.
+- **Real inference, both runtimes**: a standalone harness that mirrors
+  `engine.rs` (same builder options, same tensor construction, same
+  output collection) ran all four bundled baseline models — titanic,
+  diabetes, iris-setosa, wine-class — with three input rows each,
+  through `api-23` bindings against **ONNX Runtime 1.23.2** (the exact
+  macOS Intel version) and against **1.31.0**. All 24 runs succeeded and
+  the two runtimes produced **byte-identical** outputs (TreeEnsembleClassifier
+  probabilities match exactly).
+- **Negative proof**: the same harness compiled with the previous
+  `api-31` feature refuses to load the 1.23.2 library at startup
+  ("expected version >= '1.31.x', but got '1.23.2'") — confirming that
+  fetching 1.23.2 without lowering the API level would have shipped a
+  silently-broken Intel build.
+- **Archive integrity**: the pinned SHA-256 of
+  `onnxruntime-osx-x86_64-1.23.2.tgz`
+  (`d10359e1…485a6`) matches the officially published hash; the 1.31.0
+  osx-arm64 / linux-x64 archives and the 1.23.2 linux-x64 archive are
+  pinned from freshly downloaded bytes. `tools/fetch_ort.py` now fails
+  closed on checksum mismatches, 404s (with the known-good version list)
+  and architecture mismatches.
+- **Architecture verification**: the extracted 1.23.2 dylib contains
+  x86_64 Mach-O code and the 1.31.0 dylib contains arm64 code (Mach-O
+  header parsing, enforced by `fetch_ort.py` and covered by
+  `python/tests/test_fetch_ort.py`, which CI runs with the network
+  integration tests enabled).
+- The committed Windows DLL was re-verified as 1.31.0, so the
+  api-23 + 1.31.0 pairing proven on Linux is the same contract Windows
+  uses (a runtime newer than the requested API level is backward
+  compatible; `OrtGetApi(23)` succeeds against 1.31.0).
+
 ## Not verifiable in this environment (documented blockers)
 
 | Item | Blocker | Where it will be verified |
@@ -111,6 +155,7 @@ honest-capability policy this project follows.
 | Signed updater round-trip (real endpoint, real signature) | No signing key pair or HTTPS update endpoint exists for this repository yet; `pubkey`/`endpoints` ship intentionally empty with generation instructions in docs/UPDATES.md. | Release infrastructure setup |
 | Platform installers (Linux/macOS) | No hardware/OS images in this sandbox. | CI artifacts + manual testing |
 | WebGPU inference path (real GPU acceleration) | No physical GPU adapter in the sandbox; the failure path was verified instead: the WebGPU import is attempted per model and falls back to WASM when the JSEP build cannot host it (regression-tested). | A WebGPU-capable machine |
+| macOS Intel (x86_64) app launch + native inference | No Apple hardware in this sandbox. The 1.23.2 runtime was verified at the C-API level on Linux x64 (identical API contract, byte-identical inference results) and its dylib is verified to contain x86_64 code, but the app bundle has not been launched on a real Intel Mac. | Physical Intel Mac (`x86_64-apple-darwin` build, `.dmg` install, Diagnostics → runtime status, one inference per bundled model) |
 | PWA install prompt | Headless Chromium does not surface the browser install UI; the manifest, service worker, icons and update flow are standards-compliant and were verified structurally (registration, `build-info.json`, `sw.js` precache list). | A real browser |
 
 ## Regression commitments
