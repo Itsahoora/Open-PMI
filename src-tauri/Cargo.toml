@@ -24,9 +24,12 @@ anyhow = "1.0"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # ort 1.x is yanked on crates.io; this is the current non-yanked release.
 # `load-dynamic` keeps inference offline and avoids the missing GNU prebuilt link binary.
-# The runtime library itself is resolved per-platform at startup
-# (see src/engine.rs — runtime resolution and platform notes).
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["api-31", "load-dynamic", "ndarray", "std", "tracing"] }
+# The bindings target C API 23 — the highest level this shell uses — so every
+# runtime in the release matrix loads: ONNX Runtime 1.23.2 on macOS x64 (1.31.0
+# publishes no osx-x86_64 archive) and 1.31.0 on Windows, Linux and macOS ARM64
+# (see tools/fetch_ort.py and docs/PLATFORMS.md). Higher API levels would
+# reject the 1.23.2 dylib at startup ("expected version >= 1.31").
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["api-23", "load-dynamic", "ndarray", "std", "tracing"] }
 
 [profile.release]
 lto = true

@@ -8,8 +8,36 @@ the artifact; it is not a claim of tested-on-hardware installation.
 | Windows 10/11 x64 | `onnxruntime.dll` bundled in `src-tauri/runtime/` | Python pipeline | ✔ | `.msi`/`.exe` (NSIS) | **Primary**; upstream project was developed here |
 | Linux x64 | `libonnxruntime.so` via `tools/fetch_ort.py` or `ORT_DYLIB_PATH` | Python pipeline | ✔ | `.deb`/`.AppImage` | **Buildable, unverified** on physical hardware in this environment |
 | macOS ARM64 (Apple silicon) | `libonnxruntime.dylib` via `tools/fetch_ort.py` | Python pipeline | ✔ | `.dmg` | **Buildable, unverified** |
-| macOS x64 | same | same | ✔ | `.dmg` | Upstream ONNX Runtime supports it; unverified |
+| macOS x64 | same (pinned to ONNX Runtime **1.23.2** — 1.31.0 publishes no Intel macOS archive) | Python pipeline | ✔ | `.dmg` | C-API pairing verified on Linux x64; app launch still needs a physical Intel Mac |
 | Any modern browser (PWA) | ONNX Runtime Web — WASM always; WebGPU only after a real adapter probe | In-browser logistic-regression worker | ✔ | installable | **Verified in this environment** (Chromium headless) |
+
+## Native runtime versions (desktop)
+
+The release matrix pins the ONNX Runtime version **per target**; the
+bindings never guess and never silently substitute another version or
+architecture:
+
+| Desktop target | ONNX Runtime | Source |
+| --- | --- | --- |
+| Windows x64 | **1.31.0** (`onnxruntime.dll` + `onnxruntime_providers_shared.dll`) | Committed in `src-tauri/runtime/` |
+| Linux x64 | **1.31.0** (`libonnxruntime.so`) | `python tools/fetch_ort.py` (SHA-256 pinned) |
+| macOS ARM64 | **1.31.0** (`libonnxruntime.dylib`) | `python tools/fetch_ort.py --target aarch64-apple-darwin` (SHA-256 pinned) |
+| macOS x64 | **1.23.2** (`libonnxruntime.dylib`) | `python tools/fetch_ort.py --target x86_64-apple-darwin` (SHA-256 pinned) |
+
+Why two versions: ONNX Runtime 1.31.0 does not publish an `osx-x86_64`
+archive at all — that missing archive is the 404 that broke the macOS
+Intel release build — and 1.23.2 is the last release that does. The Rust
+`ort` bindings therefore compile against **C API 23** (`api-23` in
+`src-tauri/Cargo.toml`), which both runtimes satisfy: 1.23.2 matches it
+exactly and 1.31.0 is backward-compatible. Compilation against `api-31`
+would reject the 1.23.2 dylib at startup.
+
+`tools/fetch_ort.py` enforces the strategy: pinned SHA-256 verification,
+a hard failure on 404s (listing the known-good versions) and a binary
+CPU-architecture check of the extracted library, so a cross-build (the
+macOS x64 installer is built on an arm64 runner) can never package an
+arm64 dylib inside the x86_64 app. `python/tests/test_fetch_ort.py`
+regression-tests all of this, including real archive downloads in CI.
 
 ## Native runtime resolution (desktop)
 
@@ -50,7 +78,10 @@ GitHub Actions runs, on every push/PR:
 - `cargo test -p open-pmi-core` (pure-Rust contracts; runs everywhere,
   no Tauri system dependencies),
 - `cargo check` for the Tauri shell on Windows,
-- Python manifest validation + the training smoke test.
+- Python manifest validation + the training smoke test,
+- the fetch-ort test suite (offline mapping/checksum/architecture unit
+  tests, plus real pinned-archive downloads with SHA-256 and CPU-code
+  verification).
 
 See [VERIFICATION.md](VERIFICATION.md) for what was verified in this
 environment versus what requires CI or real hardware.

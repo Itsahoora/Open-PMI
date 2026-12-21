@@ -1,20 +1,38 @@
-"""Fetch the official ONNX Runtime shared library for the host platform.
+"""Fetch the official ONNX Runtime shared library for a platform.
 
 Development / packaging helper. The repository ships the Windows x64 DLL
-(``src-tauri/runtime/onnxruntime.dll``) because that is the platform the
-project was originally developed on. Polar Observatory is platform-aware:
-Linux x64 and macOS builds fetch their own library instead of pretending
-the DLL works everywhere.
+(``src-tauri/runtime/onnxruntime.dll``, version 1.31.0) because that is the
+platform the project was originally developed on. Polar Observatory is
+platform-aware: Linux x64 and macOS builds fetch their own library instead
+of pretending the DLL works everywhere.
 
-The fetched version must match the Rust ``ort`` crate's API level: the
-desktop shell builds with ``ort 2.0.0-rc.15`` + ``api-31``, which requires
-ONNX Runtime >= 1.31 (the committed Windows DLL is 1.31.0). Fetching an
-older release makes ``init_from`` fail with "expected version >= 1.31.x",
-which is how Linux and macOS builds silently lost native inference.
+Runtime versions are explicit and target-specific (see ``DEFAULT_VERSIONS``):
+
+* macOS x64 is pinned to **1.23.2** — 1.31.0 does not publish an
+  ``onnxruntime-osx-x86_64`` archive at all, which is exactly how the
+  macOS Intel release build failed with HTTP 404.
+* Windows x64, Linux x64 and macOS ARM64 use **1.31.0**.
+
+The fetched version must be loadable by the Rust ``ort`` crate bindings:
+the desktop shell compiles ``ort 2.0.0-rc.15`` against C API **23**
+(``api-23`` in ``src-tauri/Cargo.toml``), the highest level the code
+actually needs. Every runtime above satisfies ``OrtGetApi(23)`` — 1.23.2
+matches it exactly and 1.31.0 is backward-compatible. Never compile against
+a higher API level than the oldest runtime you ship (``api-31`` bindings
+reject the 1.23.2 dylib with "expected version >= 1.31").
+
+Archives listed in ``ARCHIVE_SHA256`` are verified after download, and the
+extracted library's CPU architecture is verified against the requested
+target — an arm64 dylib can never be installed for an x86_64 build (or
+vice versa), so cross-building on a different host cannot silently fetch
+the wrong slice.
 
 Usage:
-    python tools/fetch_ort.py [--version 1.31.0] [--dest src-tauri/runtime]
+    python tools/fetch_ort.py [--version <version>] [--dest src-tauri/runtime]
                               [--target x86_64-apple-darwin]
+
+``--version`` defaults to the pinned version for the selected target and
+only needs overriding for experiments.
 
 ``--target`` takes a Rust/Tauri target triple and overrides host
 autodetection — required when cross-building (for example the macOS x64
@@ -29,15 +47,41 @@ this platform before placing it in the destination directory.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import shutil
+import struct
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
 
-DEFAULT_VERSION = "1.31.0"
+# Native runtime version per archive target. The desktop shell compiles
+# the Rust `ort` crate against C API 23, which every runtime here satisfies
+# (1.23.2 matches it exactly; 1.31.0 is backward-compatible). macOS x64
+# stays on 1.23.2 because 1.31.0 publishes no Intel macOS archive — a
+# missing archive is a hard HTTP 404. Windows x86 has no entry on purpose:
+# ONNX Runtime stopped publishing 32-bit Windows archives long ago.
+DEFAULT_VERSIONS = {
+    "osx-x86_64": "1.23.2",
+    "osx-arm64": "1.31.0",
+    "linux-x64": "1.31.0",
+    "win-x64": "1.31.0",
+}
+
+# SHA-256 of the official GitHub release archives, so a truncated, corrupted
+# or tampered download can never be packaged. New entries must be computed
+# from the exact archive (e.g. `sha256sum onnxruntime-<target>-<version>.tgz`)
+# or copied from the release's published checksums.
+ARCHIVE_SHA256 = {
+    ("osx-x86_64", "1.23.2"): "d10359e16347b57d9959f7e80a225a5b4a66ed7d7e007274a15cae86836485a6",
+    ("osx-arm64", "1.31.0"): "1031b36dd3bdaa8d976a6130d9cf2a05e9be320b93ae804f8427b91dc3432afc",
+    ("linux-x64", "1.23.2"): "1fa4dcaef22f6f7d5cd81b28c2800414350c10116f5fdd46a2160082551c5f9b",
+    ("linux-x64", "1.31.0"): "cc5c72baf5ae5c8238a6841f0897227be2d02826b9cf98eaf02fdefaeeb03a57",
+    ("win-x64", "1.31.0"): "3958d8a44984160692c1b4ffd0de3cb48f8c39f9d34bb31e433db06e30b82195",
+}
 
 PLATFORMS = {
     ("linux", "x86_64"): "linux-x64",
@@ -65,6 +109,15 @@ LIBRARY_NAMES = {
 PROVIDERS_NAMES = {
     "windows": "onnxruntime_providers_shared.dll",
 }
+
+# Mach-O cputype -> architecture (subset that ONNX Runtime publishes).
+MACHO_CPUS = {0x01000007: "x86_64", 0x0100000C: "arm64", 0x00000007: "x86", 0x0000000C: "arm"}
+# ELF e_machine -> architecture.
+ELF_MACHINES = {62: "x86_64", 183: "arm64", 3: "x86"}
+# PE machine -> architecture.
+PE_MACHINES = {0x8664: "x86_64", 0xAA64: "arm64", 0x014C: "x86"}
+# Normalized machine from PLATFORMS -> architecture the library must contain.
+EXPECTED_ARCHES = {"x86_64": "x86_64", "AMD64": "x86_64", "arm64": "arm64", "x86": "x86"}
 
 
 def detect_target(triple: str | None = None) -> tuple[str, str]:
@@ -99,15 +152,63 @@ def archive_name(version: str, target: str) -> str:
     return f"onnxruntime-{target}-{version}.tgz"
 
 
+def archive_url(version: str, target: str) -> str:
+    return (
+        "https://github.com/microsoft/onnxruntime/releases/download/"
+        f"v{version}/{archive_name(version, target)}"
+    )
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify_archive(path: Path, target: str, version: str) -> None:
+    """Verify a downloaded archive against the pinned SHA-256, if any.
+
+    Unpinned (target, version) combinations only produce a notice; a
+    pinned combination with a mismatching hash is a hard failure.
+    """
+    expected = ARCHIVE_SHA256.get((target, version))
+    if expected is None:
+        print(f"Note: no SHA-256 pin for {path.name}; proceeding without checksum verification.")
+        return
+    actual = sha256_of(path)
+    if actual != expected:
+        raise SystemExit(
+            f"SHA-256 mismatch for {path.name}:\n  expected {expected}\n  found    {actual}\n"
+            "The archive is corrupt or was replaced — do not use it."
+        )
+    print(f"SHA-256 verified: {actual}")
+
+
 def download(version: str, target: str) -> Path:
+    """Download the archive for `target` at `version` and verify its checksum."""
+    url = archive_url(version, target)
     name = archive_name(version, target)
-    url = f"https://github.com/microsoft/onnxruntime/releases/download/v{version}/{name}"
     destination = Path(tempfile.mkdtemp()) / name
     print(f"Downloading {url}")
-    with urllib.request.urlopen(url) as response, destination.open("wb") as file:
-        shutil.copyfileobj(response, file)
+    try:
+        with urllib.request.urlopen(url) as response, destination.open("wb") as file:
+            shutil.copyfileobj(response, file)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            raise SystemExit(
+                f"ONNX Runtime {version} does not publish an archive for {target} "
+                f"({url} returned 404).\n"
+                f"Known-good versions for this target: "
+                f"{[v for (t, v) in ARCHIVE_SHA256 if t == target] or 'none pinned yet'}.\n"
+                "Check https://github.com/microsoft/onnxruntime/releases — never "
+                "substitute another architecture's archive."
+            ) from error
+        raise
     if destination.stat().st_size < 1_000_000:
         raise SystemExit(f"Downloaded archive looks truncated: {destination}")
+    verify_archive(destination, target, version)
     return destination
 
 
@@ -131,9 +232,75 @@ def extract_library(archive: Path, system: str) -> tuple[Path, list[Path]]:
     return found[0], extras
 
 
+def library_arch(path: Path) -> str:
+    """Identify the CPU architecture inside a Mach-O / ELF / PE library.
+
+    Returns one of "x86_64", "arm64", "x86", "universal[arch,arch]" or
+    "unknown" — never guesses, so callers can hard-fail on surprises.
+    """
+    with path.open("rb") as file:
+        header = file.read(4096)
+    if len(header) < 20:
+        return "unknown"
+
+    macho = struct.unpack_from("<I", header, 0)[0]
+    if macho in (0xFEEDFACF, 0xFEEDFACE):
+        # Mach-O: cputype is a little-endian u32 right after the magic.
+        cpu = struct.unpack_from("<I", header, 4)[0]
+        return MACHO_CPUS.get(cpu, f"macho-cpu:{cpu:#x}")
+    if header[:4] == b"\xca\xfe\xba\xbe":
+        # Standard big-endian fat/universal Mach-O: nfat_arch then one
+        # 20-byte fat_arch record per slice (cputype first).
+        count = struct.unpack_from(">I", header, 4)[0]
+        slices = []
+        for index in range(min(count, 8)):
+            cpu = struct.unpack_from(">I", header, 8 + index * 20)[0]
+            slices.append(MACHO_CPUS.get(cpu, f"cpu:{cpu:#x}"))
+        return f"universal[{','.join(slices)}]"
+    if header[:4] == b"\xbe\xba\xfe\xca":
+        # Byte-swapped (little-endian) fat Mach-O: same layout, LE.
+        count = struct.unpack_from("<I", header, 4)[0]
+        slices = []
+        for index in range(min(count, 8)):
+            cpu = struct.unpack_from("<I", header, 8 + index * 20)[0]
+            slices.append(MACHO_CPUS.get(cpu, f"cpu:{cpu:#x}"))
+        return f"universal[{','.join(slices)}]"
+    if header[:4] == b"\x7fELF":
+        machine = struct.unpack_from("<H", header, 18)[0]
+        return ELF_MACHINES.get(machine, f"elf-machine:{machine}")
+    if header[:2] == b"MZ":
+        offset = struct.unpack_from("<I", header, 0x3C)[0]
+        if header[offset : offset + 4] == b"PE\x00\x00":
+            machine = struct.unpack_from("<H", header, offset + 4)[0]
+            return PE_MACHINES.get(machine, f"pe-machine:{machine:#x}")
+    return "unknown"
+
+
+def verify_library_arch(path: Path, machine: str) -> str:
+    """Fail unless the library actually contains code for `machine`.
+
+    This is the guard against packaging an arm64 dylib inside an x86_64
+    app (or vice versa) when cross-building on a host of the other
+    architecture.
+    """
+    expected = EXPECTED_ARCHES.get(machine, machine)
+    found = library_arch(path)
+    if expected not in found:
+        raise SystemExit(
+            f"{path.name} contains {found!r} code, but the target needs {expected!r}.\n"
+            "Refusing to install a library for the wrong architecture — pass the "
+            "correct --target when cross-building."
+        )
+    print(f"Architecture verified: {path.name} contains {expected} code ({found})")
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default=DEFAULT_VERSION)
+    parser.add_argument(
+        "--version",
+        help="ONNX Runtime version. Defaults to the pinned version for the target.",
+    )
     parser.add_argument(
         "--target",
         help=(
@@ -149,9 +316,23 @@ def main() -> int:
     args = parser.parse_args()
 
     (system, machine) = detect_target(args.target)
-    print(f"Platform: {system} {machine}")
-    archive = download(args.version, PLATFORMS[(system, machine)])
+    archive_target = PLATFORMS[(system, machine)]
+    version = args.version
+    if version is None:
+        version = DEFAULT_VERSIONS.get(archive_target)
+        if version is None:
+            raise SystemExit(
+                f"No default ONNX Runtime version for {archive_target} — ONNX Runtime "
+                "no longer publishes archives for it. Pass --version explicitly for a "
+                "legacy release if you are sure one exists."
+            )
+    print(f"Platform: {system} {machine} ({archive_target}), ONNX Runtime {version}")
+
+    archive = download(version, archive_target)
     library, extras = extract_library(archive, system)
+    verify_library_arch(library, machine)
+    for extra in extras:
+        verify_library_arch(extra, machine)
 
     args.dest.mkdir(parents=True, exist_ok=True)
     shutil.copy2(library, args.dest / library.name)

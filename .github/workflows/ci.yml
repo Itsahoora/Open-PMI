@@ -72,6 +72,15 @@ jobs:
           node-version-file: .nvmrc
       - name: Install dependencies
         run: pip install -r python/requirements.txt
+      - name: Fetch-ort tests (runtime pinning, checksums, arch verification)
+        # Downloads the pinned ONNX Runtime release archives and verifies
+        # their SHA-256 and the extracted library's CPU architecture —
+        # this is the regression net for the macOS Intel 404 build break.
+        env:
+          OPEN_PMI_ORT_INTEGRATION: "1"
+        run: |
+          pip install pytest
+          python -m pytest python/tests -q
       - name: Train all model artifacts and manifests
         run: npm run train:all
       - name: Verify all expected model artifacts were generated
