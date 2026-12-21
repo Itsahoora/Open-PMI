@@ -58,8 +58,7 @@ fn main() {
             let python_command = python::PythonCommand::probe();
             let training_manager = training::TrainingManager::new(python_command.clone());
 
-            let registry = scan_models_root(&models_dir, &models_dir.display().to_string())
-                .unwrap_or_default();
+            let registry = scan_models_root(&models_dir).unwrap_or_default();
 
             app.manage(AppState {
                 registry: RwLock::new(registry),
@@ -133,7 +132,14 @@ fn find_project_root() -> Option<PathBuf> {
 
 /// Seed the writable models directory from bundled resources on first
 /// launch. Existing installations are never overwritten — an update must
-/// preserve user-trained and imported models.
+/// preserve user-trained and imported models — but an *incomplete*
+/// seed (a crash mid-copy, a deleted `model.onnx`) is repaired so a
+/// model never stays missing for its whole installation life.
+///
+/// The packaged bundle ships the baseline models from `public/models`
+/// (tracked in git with their artifacts), so a fresh checkout or a
+/// build without `npm run train:all` still has loadable models on the
+/// very first launch.
 fn prepare_models_dir(
     app_data_dir: Option<PathBuf>,
     resource_dir: &Path,
@@ -154,6 +160,10 @@ fn prepare_models_dir(
 
     let mut sources = vec![resource_models.clone()];
     if let Some(root) = dev_root {
+        // Development checkouts: `public/models` always carries the
+        // committed artifacts, while `src-tauri/models` only has them
+        // after `npm run train:all` (its *.onnx files are gitignored).
+        sources.push(root.join("public").join("models"));
         sources.push(root.join("src-tauri").join("models"));
     }
 
@@ -173,14 +183,22 @@ fn prepare_models_dir(
             if name.starts_with('.') {
                 continue;
             }
-            let has_pair = path.join("model.onnx").is_file()
+            let source_has_pair = path.join("model.onnx").is_file()
                 && (path.join("manifest.json").is_file() || path.join("metadata.json").is_file());
-            if !has_pair {
+            if !source_has_pair {
                 continue;
             }
             let destination = target.join(name);
-            if destination.exists() {
-                continue; // never clobber user data
+            // Never clobber a complete installation — user-trained and
+            // imported models are sacred. An *incomplete* destination
+            // (no model.onnx) cannot be a working model, so the baseline
+            // is seeded over it: without that repair, one interrupted
+            // first launch would leave the model missing forever.
+            let destination_complete = destination.join("model.onnx").is_file()
+                && (destination.join("manifest.json").is_file()
+                    || destination.join("metadata.json").is_file());
+            if destination_complete {
+                continue;
             }
             if fs::create_dir_all(&destination).is_err() {
                 continue;

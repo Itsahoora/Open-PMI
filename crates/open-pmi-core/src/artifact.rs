@@ -288,6 +288,13 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
  * a working one. Backup directories are removed once the swap has
  * succeeded.
  *
+ * The restore itself is hardened: if the rollback rename fails (a file
+ * lock on Windows, an indexed file, an antivirus scan), the backup is
+ * copied back file-by-file. Without that fallback the previous model
+ * could remain stranded in the hidden `.previous-<id>` directory —
+ * invisible to the registry — which is exactly the "my model
+ * disappeared after training" failure mode.
+ *
  * Returns whether an existing model was replaced.
  */
 fn swap_into_place(models_root: &Path, staged_dir: &Path, model_id: &str) -> Result<bool> {
@@ -305,8 +312,17 @@ fn swap_into_place(models_root: &Path, staged_dir: &Path, model_id: &str) -> Res
             )
         })?;
         if let Err(error) = fs::rename(staged_dir, &target_dir) {
-            // Roll back: put the previous version back.
-            let _ = fs::rename(&backup, &target_dir);
+            // Roll back: put the previous version back. If the rollback
+            // rename itself fails (locked files on Windows, an indexed
+            // directory, …) fall back to a file-by-file copy so the
+            // previous model never disappears.
+            if restore_backup(&backup, &target_dir).is_err() {
+                eprintln!(
+                    "could not restore the previous model from {} to {}",
+                    backup.display(),
+                    target_dir.display()
+                );
+            }
             return Err(error).context("installation failed; the previous model was restored");
         }
         let _ = fs::remove_dir_all(&backup);
@@ -314,6 +330,46 @@ fn swap_into_place(models_root: &Path, staged_dir: &Path, model_id: &str) -> Res
         return Err(error).context("could not move the staged model into the registry");
     }
     Ok(replaced_existing)
+}
+
+/// Put the previous version back after a failed swap: rename when
+/// possible, copy every file back when the rename is refused.
+fn restore_backup(backup: &Path, target: &Path) -> Result<()> {
+    if fs::rename(backup, target).is_ok() {
+        return Ok(());
+    }
+    // Rename refused (locked file, non-empty target, cross-device …):
+    // restore by copy so the model stays visible in the registry.
+    copy_dir_recursive(backup, target).with_context(|| {
+        format!(
+            "could not restore {} from {}",
+            target.display(),
+            backup.display()
+        )
+    })
+}
+
+fn copy_dir_recursive(source: &Path, target: &Path) -> Result<()> {
+    fs::create_dir_all(target).with_context(|| format!("could not create {}", target.display()))?;
+    for entry in fs::read_dir(source)
+        .with_context(|| format!("could not list {}", source.display()))?
+        .filter_map(|entry| entry.ok())
+    {
+        let entry_path = entry.path();
+        let destination = target.join(entry.file_name());
+        if entry_path.is_dir() {
+            copy_dir_recursive(&entry_path, &destination)?;
+        } else {
+            fs::copy(&entry_path, &destination).with_context(|| {
+                format!(
+                    "could not copy {} to {}",
+                    entry_path.display(),
+                    destination.display()
+                )
+            })?;
+        }
+    }
+    Ok(())
 }
 
 /// Validate a freshly trained model directory and install it onto
@@ -477,6 +533,59 @@ mod tests {
     }
 
     #[test]
+    fn failed_swap_restores_the_previous_model() {
+        // The rename of the staged directory can fail halfway (an open
+        // file handle on Windows, a vanished staging directory). The
+        // previous model must still be loadable afterwards — never
+        // stranded in the hidden .previous-<id> backup.
+        let root = tempfile::tempdir().expect("tempdir");
+        install_staged(root.path(), &staged_files("titanic")).expect("bundled baseline");
+        let live = root.path().join("titanic").join("model.onnx");
+        let before = fs::read(&live).unwrap();
+
+        // A staged directory that does not exist: the second rename of
+        // the swap fails, the rollback must put the previous model back.
+        let absent = root.path().join(".staging-titanic").join("absent");
+        let result = swap_into_place(root.path(), &absent, "titanic");
+        assert!(result.is_err(), "a vanished staged dir must fail the swap");
+
+        assert_eq!(fs::read(&live).unwrap(), before, "previous model intact");
+        assert!(
+            read_model_dir(&root.path().join("titanic")).is_ok(),
+            "previous model still validates"
+        );
+        assert!(
+            !root.path().join(".previous-titanic").exists(),
+            "no hidden backup may keep the model hostage"
+        );
+    }
+
+    #[test]
+    fn restore_backup_falls_back_to_a_copy_when_rename_fails() {
+        // When the rollback rename itself is refused (locked files,
+        // a non-empty leftover target), the backup is copied back so
+        // the model stays discoverable instead of disappearing.
+        let root = tempfile::tempdir().expect("tempdir");
+        let backup = root.path().join(".previous-titanic");
+        fs::create_dir_all(&backup).unwrap();
+        fs::write(backup.join("model.onnx"), b"previous-onnx").unwrap();
+        fs::write(backup.join("manifest.json"), b"{}").unwrap();
+
+        // A non-empty leftover target refuses a directory rename on
+        // every platform, forcing the copy-based restore.
+        let target = root.path().join("titanic");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("leftover.txt"), b"partial junk").unwrap();
+
+        restore_backup(&backup, &target).expect("copy restore");
+        assert!(target.join("model.onnx").is_file());
+        assert_eq!(
+            fs::read(target.join("model.onnx")).unwrap(),
+            b"previous-onnx"
+        );
+    }
+
+    #[test]
     fn promote_installs_a_valid_trained_model_atomically() {
         let root = tempfile::tempdir().expect("tempdir");
         install_staged(root.path(), &staged_files("titanic")).expect("bundled baseline");
@@ -521,7 +630,7 @@ mod tests {
             fs::read(root.path().join("titanic").join("model.onnx")).unwrap(),
             b"retrained-twice"
         );
-        let entries = crate::registry::scan_models_root(root.path(), "test").expect("scan");
+        let entries = crate::registry::scan_models_root(root.path()).expect("scan");
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].manifest.id, "titanic");
         assert_eq!(entries[0].manifest.version, "1.4.0");

@@ -32,8 +32,10 @@ pub enum ModelStatus {
 pub struct RegistryEntry {
     pub manifest: Manifest,
     pub status: ModelStatus,
-    /// Absolute path of the model directory (desktop) or logical origin
-    /// (browser: "builtin", "imported", "trained-in-browser").
+    /// Absolute path of the model directory (desktop: the directory the
+    /// engine joins with the manifest's relative `artifact.path`; never a
+    /// models root) or logical origin (browser: "builtin", "imported",
+    /// "trained-in-browser").
     pub origin: String,
     /// Artifact file size in bytes, when known.
     pub artifact_size: Option<u64>,
@@ -46,7 +48,14 @@ pub struct RegistryEntry {
 /// Scan a models root for model directories. Invalid directories are
 /// reported as Broken entries instead of aborting the scan: one bad
 /// model must never hide the healthy ones.
-pub fn scan_models_root(models_root: &Path, origin: &str) -> Result<Vec<RegistryEntry>> {
+///
+/// Every entry's `origin` is the model's **own directory** — the
+/// documented contract the desktop engine relies on to resolve
+/// `artifact.path` (it joins `origin` + the relative artifact path).
+/// Callers used to pass the models *root* as a blanket origin, which
+/// made the engine look for `<models_root>/model.onnx` — a path that
+/// never exists — so no desktop model could ever be loaded.
+pub fn scan_models_root(models_root: &Path) -> Result<Vec<RegistryEntry>> {
     if !models_root.is_dir() {
         return Ok(Vec::new());
     }
@@ -62,7 +71,7 @@ pub fn scan_models_root(models_root: &Path, origin: &str) -> Result<Vec<Registry
         if name.starts_with('.') || name.starts_with("experiments") {
             continue;
         }
-        entries.push(read_model_entry(&dir, origin));
+        entries.push(read_model_entry(&dir));
     }
     Ok(entries)
 }
@@ -77,19 +86,24 @@ pub fn scan_models_root(models_root: &Path, origin: &str) -> Result<Vec<Registry
 /// subdirectories — scanning it as a models root always finds nothing,
 /// which is exactly how a successful retraining used to tombstone the
 /// model it had just produced.
-pub fn read_model_entry(dir: &Path, origin: &str) -> RegistryEntry {
+pub fn read_model_entry(dir: &Path) -> RegistryEntry {
     let name = dir
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or_default()
         .to_string();
+    // The origin is always the model's own directory: the desktop
+    // engine joins it with the manifest's relative artifact path, so
+    // any other value (the models root, a staging root, a label) makes
+    // the artifact unresolvable.
+    let origin = dir.display().to_string();
     if !dir.is_dir() {
         // Honest tombstone for a model removed from disk after it was
         // registered; the entry stays visible with its error.
         return RegistryEntry {
             manifest: placeholder_manifest(&name),
             status: ModelStatus::Broken,
-            origin: origin.to_string(),
+            origin,
             artifact_size: None,
             error: Some(format!("model directory {} is missing", dir.display())),
             legacy: false,
@@ -101,7 +115,7 @@ pub fn read_model_entry(dir: &Path, origin: &str) -> RegistryEntry {
             RegistryEntry {
                 manifest,
                 status: ModelStatus::Discovered,
-                origin: origin.to_string(),
+                origin,
                 artifact_size: size,
                 error: None,
                 legacy: !dir.join("manifest.json").is_file(),
@@ -116,7 +130,7 @@ pub fn read_model_entry(dir: &Path, origin: &str) -> RegistryEntry {
                 Ok(manifest) if artifact_missing(dir, &manifest).is_some() => RegistryEntry {
                     manifest,
                     status: ModelStatus::MissingArtifact,
-                    origin: origin.to_string(),
+                    origin,
                     artifact_size: None,
                     error: Some(format!("{error:#}")),
                     legacy: !dir.join("manifest.json").is_file(),
@@ -127,7 +141,7 @@ pub fn read_model_entry(dir: &Path, origin: &str) -> RegistryEntry {
                 _ => RegistryEntry {
                     manifest: placeholder_manifest(&name),
                     status: ModelStatus::Broken,
-                    origin: origin.to_string(),
+                    origin,
                     artifact_size: None,
                     error: Some(format!("{error:#}")),
                     legacy: false,
@@ -224,11 +238,17 @@ mod tests {
         let root = tempfile::tempdir().expect("tempdir");
         install_staged(root.path(), &staged_files("alpha")).expect("install");
         std::fs::create_dir(root.path().join(".staging-alpha")).unwrap();
-        let entries = scan_models_root(root.path(), "test").expect("scan");
+        let entries = scan_models_root(root.path()).expect("scan");
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].manifest.id, "alpha");
         assert_eq!(entries[0].status, ModelStatus::Discovered);
         assert!(!entries[0].legacy);
+        // The engine resolves artifacts as origin + artifact.path, so the
+        // origin must be the model's own directory.
+        assert_eq!(
+            entries[0].origin,
+            root.path().join("alpha").display().to_string()
+        );
     }
 
     #[test]
@@ -238,7 +258,7 @@ mod tests {
         let broken = root.path().join("broken");
         std::fs::create_dir_all(&broken).unwrap();
         std::fs::write(broken.join("manifest.json"), b"{\"schema_version\": 9}").unwrap();
-        let entries = scan_models_root(root.path(), "test").expect("scan");
+        let entries = scan_models_root(root.path()).expect("scan");
         assert_eq!(entries.len(), 2);
         let broken_entry = entries.iter().find(|e| e.manifest.id == "broken").unwrap();
         assert_eq!(broken_entry.status, ModelStatus::Broken);
@@ -247,7 +267,7 @@ mod tests {
 
     #[test]
     fn scan_of_missing_root_is_empty() {
-        let entries = scan_models_root(Path::new("/does/not/exist"), "test").expect("scan");
+        let entries = scan_models_root(Path::new("/does/not/exist")).expect("scan");
         assert!(entries.is_empty());
     }
 
@@ -263,16 +283,85 @@ mod tests {
         install_staged(root.path(), &staged_files("titanic")).expect("install");
         let model_dir = root.path().join("titanic");
         // The trap, documented: the model dir is not a models root.
-        assert!(scan_models_root(&model_dir, "test")
-            .expect("scan")
-            .is_empty());
+        assert!(scan_models_root(&model_dir).expect("scan").is_empty());
         // The single-directory read returns the healthy entry.
-        let entry = read_model_entry(&model_dir, "test");
+        let entry = read_model_entry(&model_dir);
         assert_eq!(entry.manifest.id, "titanic");
         assert_eq!(entry.status, ModelStatus::Discovered);
         assert_eq!(entry.artifact_size, Some(b"onnx-bytes".len() as u64));
         assert!(entry.error.is_none());
         assert!(!entry.legacy);
+        // The artifact the engine will resolve (origin + artifact.path)
+        // must be the real file in this very directory.
+        assert_eq!(
+            entry.origin,
+            model_dir.display().to_string(),
+            "origin must be the model's own directory, not the models root"
+        );
+        assert!(std::path::Path::new(&entry.origin)
+            .join("model.onnx")
+            .is_file());
+    }
+
+    #[test]
+    fn origins_resolve_the_artifact_for_every_entry_state() {
+        // Regression for the load-path bug: entries used to carry the
+        // models ROOT as their origin, so the engine joined
+        // <models_root>/model.onnx — a file that never exists — and every
+        // desktop model_load / run_inference failed with "could not
+        // load <root>\model.onnx". Every entry state must resolve its
+        // declared artifact through origin + artifact.path.
+        let root = tempfile::tempdir().expect("tempdir");
+        install_staged(root.path(), &staged_files("titanic")).expect("install");
+        // Healthy entry.
+        let healthy = read_model_entry(&root.path().join("titanic"));
+        assert!(Path::new(&healthy.origin).join("model.onnx").is_file());
+        // Missing-artifact entry: origin still points at the directory.
+        std::fs::remove_file(root.path().join("titanic").join("model.onnx")).unwrap();
+        let missing = read_model_entry(&root.path().join("titanic"));
+        assert_eq!(missing.status, ModelStatus::MissingArtifact);
+        assert_eq!(
+            missing.origin,
+            root.path().join("titanic").display().to_string()
+        );
+        // Tombstone for a removed directory keeps the (absent) dir path.
+        let gone = read_model_entry(&root.path().join("deleted"));
+        assert_eq!(
+            gone.origin,
+            root.path().join("deleted").display().to_string()
+        );
+        // And a full scan: every entry carries its own directory, and
+        // every entry whose artifact is present resolves it.
+        install_staged(root.path(), &staged_files("beta")).expect("second install");
+        let entries = scan_models_root(root.path()).expect("scan");
+        assert_eq!(entries.len(), 2);
+        for entry in &entries {
+            assert_eq!(
+                entry.origin,
+                root.path().join(&entry.manifest.id).display().to_string()
+            );
+            if entry.status != ModelStatus::Discovered {
+                continue;
+            }
+            let artifact = entry.manifest.artifact.as_ref().expect("artifact ref");
+            let resolved = crate::artifact::safe_join(Path::new(&entry.origin), &artifact.path)
+                .expect("resolvable path");
+            assert!(resolved.is_file(), "{} must exist", resolved.display());
+        }
+        let states: Vec<&str> = entries
+            .iter()
+            .map(|entry| match entry.status {
+                ModelStatus::Discovered => "discovered",
+                ModelStatus::MissingArtifact => "missing",
+                ModelStatus::Broken => "broken",
+                ModelStatus::Loaded => "loaded",
+            })
+            .collect();
+        assert!(
+            states.contains(&"missing"),
+            "titanic must be MissingArtifact"
+        );
+        assert!(states.contains(&"discovered"), "beta must be healthy");
     }
 
     #[test]
@@ -280,7 +369,7 @@ mod tests {
         let root = tempfile::tempdir().expect("tempdir");
         install_staged(root.path(), &staged_files("titanic")).expect("install");
         std::fs::remove_file(root.path().join("titanic").join("model.onnx")).unwrap();
-        let entry = read_model_entry(&root.path().join("titanic"), "test");
+        let entry = read_model_entry(&root.path().join("titanic"));
         assert_eq!(entry.manifest.id, "titanic");
         assert_eq!(entry.status, ModelStatus::MissingArtifact);
         assert!(entry.error.is_some());
@@ -292,7 +381,7 @@ mod tests {
         let dir = root.path().join("broken");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("manifest.json"), b"{\"schema_version\": 9}").unwrap();
-        let entry = read_model_entry(&dir, "test");
+        let entry = read_model_entry(&dir);
         assert_eq!(entry.status, ModelStatus::Broken);
         assert!(entry.error.is_some());
     }
@@ -300,7 +389,7 @@ mod tests {
     #[test]
     fn read_model_entry_tombstones_removed_directories() {
         let root = tempfile::tempdir().expect("tempdir");
-        let entry = read_model_entry(&root.path().join("deleted"), "test");
+        let entry = read_model_entry(&root.path().join("deleted"));
         assert_eq!(entry.manifest.id, "deleted");
         assert_eq!(entry.status, ModelStatus::Broken);
         assert!(entry
@@ -332,7 +421,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let entries = scan_models_root(root.path(), "test").expect("scan");
+        let entries = scan_models_root(root.path()).expect("scan");
         assert_eq!(entries[0].status, ModelStatus::MissingArtifact);
         assert!(entries[0]
             .error

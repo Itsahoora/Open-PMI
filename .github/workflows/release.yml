@@ -56,15 +56,19 @@ jobs:
           - label: windows-x64
             os: windows-latest
             args: ''
+            ort_target: x86_64-pc-windows-msvc
           - label: linux-x64
             os: ubuntu-latest
             args: ''
+            ort_target: x86_64-unknown-linux-gnu
           - label: macos-arm64
             os: macos-latest
             args: '--target aarch64-apple-darwin'
+            ort_target: aarch64-apple-darwin
           - label: macos-x64
             os: macos-latest
             args: '--target x86_64-apple-darwin'
+            ort_target: x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -86,7 +90,12 @@ jobs:
           npm run train:all
       - name: Fetch the platform ONNX Runtime
         if: matrix.os != 'windows-latest'
-        run: python tools/fetch_ort.py
+        # --target is load-bearing: the macOS x64 build runs on an arm64
+        # runner, where host autodetection would fetch an arm64 dylib that
+        # can never load inside the x86_64 app bundle. The version must
+        # match the Rust ort crate's api-31 contract (>= 1.31), same as
+        # the committed Windows DLL.
+        run: python tools/fetch_ort.py --target ${{ matrix.ort_target }} --version 1.31.0
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
