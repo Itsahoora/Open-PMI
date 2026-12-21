@@ -4,6 +4,7 @@
  */
 
 import React from 'react';
+import { versionInfo } from '../../pwa/version';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { Snowflake, Github, ArrowRight, ShieldCheck, Cpu, Layers, Boxes, FlaskConical, Download, Globe2, FileText } from 'lucide-react';
 import { useI18n } from '../../i18n';
@@ -12,10 +13,11 @@ import { publicAsset } from '../../runtime/public-asset';
 
 export function SiteLayout() {
   const { t } = useI18n();
-  const version = (window as unknown as { __APP_VERSION__?: string }).__APP_VERSION__ ?? '0.2.0';
+  const version = versionInfo.version;
   return (
     <div className="site-body">
-      <div className="polar-canvas" />
+      {/* The ambient canvas is rendered globally by App.tsx; a second
+          one here would stack two aurora layers (double GPU compositing). */}
       <nav className="site-nav">
         <div className="site-nav-inner">
           <Link to="/" className="flex items-center gap-2 font-semibold">

@@ -31,7 +31,7 @@ export function ExperimentsPage() {
       .filter((record) => record.status === 'succeeded')
       .slice(0, 4)
       .map((record) => ({
-        name: `${record.model_name} · ${record.started_at?.slice(0, 10) ?? ''}`,
+        name: `${record.model_name} · ${record.started_at?.slice(0, 10) ?? ''} · ${record.id.slice(-6)}`,
         metrics: (record.metrics ?? {}) as Partial<ModelMetrics>,
       }));
   }, [experiments]);

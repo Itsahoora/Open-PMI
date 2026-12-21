@@ -157,14 +157,15 @@ def validate_manifest(manifest: dict[str, Any], source: str = "manifest") -> Non
             )
         if "one_hot" in feature.get("encoding", {}):
             category = feature["encoding"]["one_hot"]["category"].lower()
-            options = {
-                option.lower()
-                for option in next(
-                    field["options"]
-                    for field in inputs
-                    if field["name"] == feature["source"]
+            source_field = next(
+                (field for field in inputs if field["name"] == feature["source"]), None
+            )
+            if source_field is None or not source_field.get("options"):
+                raise RuntimeError(
+                    f"{source}: one-hot feature {feature['name']!r} references input "
+                    f"{feature['source']!r} which is not a categorical input with options"
                 )
-            }
+            options = {option.lower() for option in source_field["options"]}
             if category not in options:
                 raise RuntimeError(
                     f"{source}: one-hot category {category!r} is not an option of "

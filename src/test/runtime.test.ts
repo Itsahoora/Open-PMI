@@ -455,3 +455,103 @@ describe('BrowserRuntimeProvider regression coverage', () => {
     expect(capabilities.inferenceNotes.join(' ')).toContain('failed to load');
   });
 });
+
+describe('Polar LR prediction honors TitleCase feature names (diabetes regression)', () => {
+  it('maps slugged manifest inputs to the artifact\'s raw column names', async () => {
+    // The in-browser trainer names weights after the raw CSV columns
+    // ("Pregnancies"), while the generated manifest slugs the inputs
+    // ("pregnancies"). Before the fix, the lookup missed and every
+    // feature silently became 0 — the model answered with a constant
+    // sigmoid(bias) for any input.
+    const { BrowserRuntimeProvider: Provider } = await import('../runtime/browser');
+    const provider = new Provider();
+
+    // Train-side artifact: featureNames carry the raw column spelling.
+    const weightsJson = JSON.stringify({
+      featureNames: ['Pregnancies', 'Glucose', 'BMI'],
+      weights: [0.8, 1.2, -0.5],
+      bias: -0.1,
+      scaler: { mean: [3.8, 120.0, 32.0], std: [3.4, 31.0, 7.2] },
+    });
+    const bytes = new TextEncoder().encode(weightsJson);
+
+    // Manifest built exactly the way registerTrainedModel builds it:
+    // inputs get the slug, the label keeps the raw column name.
+    const manifest: Manifest = {
+      schema_version: 1,
+      id: 'lr-diabetes',
+      name: 'Logistic regression — diabetes',
+      description: '',
+      version: '1.0.0',
+      author: null,
+      framework: null,
+      format: 'polar-lr-json',
+      task: 'binary_classification',
+      tags: [],
+      dataset: null,
+      inputs: ['Pregnancies', 'Glucose', 'BMI'].map((name) => ({
+        name: name.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+        label: name,
+        kind: 'float' as const,
+        required: true,
+        min: null,
+        max: null,
+        options: [],
+        default: null,
+      })),
+      features: ['Pregnancies', 'Glucose', 'BMI'].map((name) => ({
+        name,
+        source: name.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+        fill: null,
+        encoding: 'identity' as const,
+        scale: null,
+      })),
+      outputs: { kind: 'binary_probability', positive_index: 1, threshold: 0.5 },
+      metrics: null,
+      training: null,
+      artifact: { path: 'model.json', sha256: null, size_bytes: bytes.byteLength },
+      class_labels: { positive: 'Diabetes', negative: 'No diabetes' },
+      limitations: null,
+      disclaimer: null,
+      training_date: null,
+    };
+
+    // Drive the prediction path through the private predictRows via
+    // runInference with a stubbed stored model.
+    const storage = await (provider as unknown as {
+      idbGetAll: () => Promise<unknown[]>;
+    });
+    void storage;
+    // The provider loads from IndexedDB; inject the model directly by
+    // calling the internal loader with a patched storedOrBuiltin.
+    const internal = provider as unknown as {
+      storedOrBuiltin: (id: string) => Promise<unknown>;
+    };
+    const stored = {
+      id: 'lr-diabetes',
+      manifest,
+      artifact: bytes.buffer,
+      origin: 'trained-in-browser',
+    };
+    (provider as unknown as Record<string, unknown>).storedOrBuiltin = async () => stored;
+
+    const result = await provider.runInference('lr-diabetes', {
+      pregnancies: 6,
+      glucose: 150,
+      bmi: 35,
+    });
+    // With the fix the features actually reach the weights: the
+    // probability must differ from the constant sigmoid(bias) baseline
+    // (sigmoid(-0.1) ≈ 0.475)…
+    expect(result.prediction.positive_probability).not.toBeCloseTo(0.47503, 5);
+    // …and two different inputs must produce two different scores.
+    const other = await provider.runInference('lr-diabetes', {
+      pregnancies: 1,
+      glucose: 90,
+      bmi: 22,
+    });
+    expect(other.prediction.positive_probability).not.toEqual(
+      result.prediction.positive_probability,
+    );
+  });
+});

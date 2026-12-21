@@ -68,15 +68,25 @@ export function PcaExplorer({
     return [...set].sort((a, b) => a - b);
   }, [points]);
 
+  // Seed the legend when classes appear and reset it when the dataset
+  // changes: otherwise a class hidden on one dataset stays hidden on the
+  // next one, where it means a different thing.
+  const datasetKey = featureColumns.join('|') + '::' + (targetColumn ?? '');
   useEffect(() => {
-    if (classes.length > 0 && Object.keys(visibleTargets).length === 0) {
-      const initial: Record<string, boolean> = {};
-      classes.forEach((value) => {
-        initial[String(value)] = true;
+    if (classes.length > 0) {
+      setVisibleTargets((current) => {
+        const currentKey = Object.keys(current).join('|');
+        const nextKey = classes.map(String).join('|');
+        if (currentKey === nextKey) return current; // same dataset layout
+        const initial: Record<string, boolean> = {};
+        classes.forEach((value) => {
+          initial[String(value)] = true;
+        });
+        return initial;
       });
-      setVisibleTargets(initial);
     }
-  }, [classes, visibleTargets.length]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datasetKey, classes.length]);
 
   const classColor = useMemo<(value: number | null) => number>(() => {
     const palette = [0x81b2e6, 0x54a884, 0xd6546a, 0xe2a54c, 0x9a6cc8];
@@ -99,6 +109,11 @@ export function PcaExplorer({
         setWebgl(false);
         return;
       }
+      // Release the probe context immediately: browsers cap the number
+      // of live WebGL contexts, and one leaked per mount eventually
+      // evicts the real renderer.
+      const loseContext = test.getExtension('WEBGL_lose_context');
+      loseContext?.loseContext();
       setWebgl(true);
     } catch {
       setWebgl(false);
@@ -155,16 +170,19 @@ export function PcaExplorer({
         axesGroup.add(axis(0xd6546a, [0, 0, bounds]));
         scene.add(axesGroup);
 
-        // Points.
-        const positions = new Float32Array(points.length * 3);
-        const colors = new Float32Array(points.length * 3);
-        points.forEach((point, index) => {
-          const visible =
-            point.target === null || visibleTargets[String(point.target)] !== false;
-          const scale = visible ? 1 : 0;
-          positions[index * 3] = point.x * scale;
-          positions[index * 3 + 1] = point.y * scale;
-          positions[index * 3 + 2] = point.z * scale;
+        // Points — only the visible ones. Scaling hidden points to the
+        // origin kept them raycastable (clicking the axis origin could
+        // select an invisible point), so they are excluded instead.
+        const visiblePoints = points.filter(
+          (point) =>
+            point.target === null || visibleTargets[String(point.target)] !== false,
+        );
+        const positions = new Float32Array(visiblePoints.length * 3);
+        const colors = new Float32Array(visiblePoints.length * 3);
+        visiblePoints.forEach((point, index) => {
+          positions[index * 3] = point.x;
+          positions[index * 3 + 1] = point.y;
+          positions[index * 3 + 2] = point.z;
           const color = new THREE.Color(classColor(point.target));
           colors[index * 3] = color.r;
           colors[index * 3 + 1] = color.g;

@@ -24,11 +24,11 @@ use std::sync::Arc;
 use open_pmi_core::manifest::{ArtifactFormat, Manifest};
 use open_pmi_core::output::{interpret_batch, Prediction, RawTensor};
 use open_pmi_core::preprocess::build_features;
-use open_pmi_core::registry::{ModelStatus, RegistryEntry};
+use open_pmi_core::registry::RegistryEntry;
 
 /// Maximum number of resident sessions. Eviction is least-recently-used
 /// so comparing several models keeps the active set hot.
-const MAX_RESIDENT_SESSIONS: usize = 6;
+pub const MAX_RESIDENT_SESSIONS: usize = 6;
 
 /// One resident session behind an Arc so inferences on different
 /// models can run in parallel while each session stays serialized.
@@ -105,15 +105,18 @@ impl Engine {
             .transpose()?
             .with_context(|| "the manifest declares no artifact")?;
 
-        // Verify integrity when the manifest pins a hash.
+        // Verify integrity when the manifest pins a hash. A hashing
+        // failure (permissions, a file being replaced mid-read) must
+        // surface here — silently skipping the check would let a corrupt
+        // artifact reach the session loader with an opaque error.
         if let Some(expected) = manifest.artifact.as_ref().and_then(|a| a.sha256.as_deref()) {
-            if let Ok(actual) = open_pmi_core::sha256_file(&artifact) {
-                if !actual.eq_ignore_ascii_case(expected) {
-                    bail!(
-                        "artifact integrity check failed for {}: expected {expected}, found {actual}",
-                        entry.manifest.id
-                    );
-                }
+            let actual = open_pmi_core::sha256_file(&artifact)
+                .with_context(|| format!("could not hash {}", artifact.display()))?;
+            if !actual.eq_ignore_ascii_case(expected) {
+                bail!(
+                    "artifact integrity check failed for {}: expected {expected}, found {actual}",
+                    entry.manifest.id
+                );
             }
         }
 
@@ -178,11 +181,7 @@ impl Engine {
     }
 
     /// Run a single-row inference through the manifest contract.
-    pub fn run_inference(
-        &self,
-        entry: &RegistryEntry,
-        inputs: &Json,
-    ) -> Result<InferenceResult> {
+    pub fn run_inference(&self, entry: &RegistryEntry, inputs: &Json) -> Result<InferenceResult> {
         let started = Instant::now();
         let manifest = &entry.manifest;
         if manifest.format != ArtifactFormat::Onnx {
@@ -225,7 +224,8 @@ impl Engine {
             bail!("feature rows have inconsistent widths");
         }
         let shape = [rows.len(), width];
-        let tensor = Tensor::from_array((shape, flat)).context("could not build the input tensor")?;
+        let tensor =
+            Tensor::from_array((shape, flat)).context("could not build the input tensor")?;
         let session_handle = self
             .sessions
             .lock()
@@ -233,7 +233,10 @@ impl Engine {
             .get(&manifest.id)
             .cloned();
         let resident = session_handle.with_context(|| {
-            format!("model '{}' has no resident session; load it first", manifest.id)
+            format!(
+                "model '{}' has no resident session; load it first",
+                manifest.id
+            )
         })?;
         // Touch the LRU order so actively used models stay resident.
         if let Ok(mut order) = self.usage_order.lock() {
@@ -351,15 +354,20 @@ pub fn resolve_runtime_library(resource_dir: &Path) -> Option<PathBuf> {
             candidates.push(parent.join(file_name));
         }
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("runtime").join(file_name));
-        candidates.push(cwd.join("src-tauri").join("runtime").join(file_name));
+    // The current-directory candidates exist for development, where
+    // `cargo tauri dev` runs from the repository root and the fetched
+    // library sits in `src-tauri/runtime/`. A packaged build must never
+    // load a library from whatever directory it happens to be launched
+    // from — that would load attacker-planted native code.
+    if cfg!(debug_assertions) {
+        if let Ok(cwd) = std::env::current_dir() {
+            candidates.push(cwd.join("runtime").join(file_name));
+            candidates.push(cwd.join("src-tauri").join("runtime").join(file_name));
+        }
     }
     candidates.push(resource_dir.join("runtime").join(file_name));
 
-    candidates
-        .into_iter()
-        .find(|path| path.is_file())
+    candidates.into_iter().find(|path| path.is_file())
 }
 
 /// Honest message when no library was found on this platform.
@@ -371,13 +379,4 @@ pub fn runtime_missing_message() -> String {
          on Linux/macOS fetch the official library with `python tools/fetch_ort.py` or set ORT_DYLIB_PATH.",
         file_name
     )
-}
-
-/// Convenience: registry status labels including session residency.
-pub fn effective_status(engine: &Engine, entry: &RegistryEntry) -> ModelStatus {
-    if engine.is_loaded(&entry.manifest.id) {
-        ModelStatus::Loaded
-    } else {
-        entry.status.clone()
-    }
 }

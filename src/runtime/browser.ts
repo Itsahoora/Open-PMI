@@ -41,6 +41,7 @@ import {
 } from './models';
 import { RuntimeError, type ImportPayload, type RuntimeProvider, type TrainingEvent, type UpdateCheckResult } from './types';
 import { publicAsset } from './public-asset';
+import { versionInfo } from '../pwa/version';
 
 const BUILTIN_MODELS = ['titanic', 'diabetes', 'iris-setosa', 'wine-class'] as const;
 const MAX_RESIDENT_SESSIONS = 4;
@@ -525,7 +526,20 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
       };
       return inputRows.map((row) => {
         const raw = weights.featureNames.map((name) => {
-          const field = manifest.inputs.find((input) => input.name === name);
+          // The worker names features after the raw CSV column (e.g.
+          // `Pregnancies`), while manifest inputs get the slugged name
+          // (`pregnancies`). Bridge the two spellings — case-sensitive
+          // lookup matched nothing on TitleCase datasets and every
+          // feature silently became 0, making the model predict a
+          // constant. The exact `label` match covers imported artifacts,
+          // the case-insensitive match covers trainer-generated ones.
+          const field =
+            manifest.inputs.find((input) => input.name === name) ??
+            manifest.inputs.find(
+              (input) =>
+                input.label === name ||
+                input.name.toLowerCase() === name.toLowerCase(),
+            );
           if (!field) return Number(row[name]) || 0;
           const value = coerceInput(field, row[field.name]);
           return value === null ? 0 : Number(value);
@@ -690,8 +704,10 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
         warnings.push('the manifest does not pin an integrity hash; the computed hash is recorded on install');
       }
       if (manifest.format === 'onnx') {
+        // ONNX protobufs start with field 1 (ir_version): a leading 0x08
+        // varint byte. (Mirrors the Rust sniffer in open-pmi-core.)
         const header = new Uint8Array(payload.artifact.slice(0, 4));
-        if (!(header[0] === 0x08) && !(header[0] === 0x6f && header[1] === 0x6e)) {
+        if (header[0] !== 0x08) {
           warnings.push('the artifact does not look like an ONNX protobuf; the runtime may reject it');
         }
       }
@@ -1086,7 +1102,7 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
     })();
 
     const report: DiagnosticsReport = {
-      app_version: (window as unknown as { __APP_VERSION__?: string }).__APP_VERSION__ ?? '0.0.0',
+      app_version: versionInfo.version,
       app_identifier: 'web.open-pmi.polar',
       runtime: 'browser',
       platform: typeof navigator !== 'undefined' ? navigator.platform || 'unknown' : 'unknown',

@@ -27,7 +27,36 @@ import { AnalysisPage } from './pages/app/Analysis';
 import { DiagnosticsPage } from './pages/app/Diagnostics';
 import { SettingsPage } from './pages/app/Settings';
 import { isTauriEnvironment } from './runtime/detect';
-import { registerServiceWorker } from './pwa/register';
+import { onPwaUpdate, registerServiceWorker, applyAvailableUpdate } from './pwa/register';
+import { useToast } from './state/toasts';
+import { useI18n } from './i18n';
+
+
+/**
+ * Browser-only: when the service worker has a new application shell
+ * waiting, announce it with a user-controlled toast — never reload
+ * silently. (The desktop runtime updates through its own plugin.)
+ */
+function PwaUpdateToast() {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  useEffect(() => {
+    onPwaUpdate(() => {
+      toast({
+        title: t('update.pwa.title'),
+        body: t('update.pwa.body'),
+        variant: 'info',
+        action: {
+          label: t('update.pwa.refresh'),
+          onClick: () => {
+            void applyAvailableUpdate();
+          },
+        },
+      });
+    });
+  }, [t, toast]);
+  return null;
+}
 
 function AppRoutes() {
   return (
@@ -70,6 +99,7 @@ export default function App() {
       <I18nProvider>
         <ThemeProvider>
           <ToastProvider>
+            <PwaUpdateToast />
             <div className="polar-canvas" aria-hidden="true" />
             <Snowfall />
             <RuntimeScope>

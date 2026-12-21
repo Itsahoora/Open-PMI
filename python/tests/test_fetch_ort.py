@@ -302,3 +302,18 @@ def test_macos_intel_archive_is_real_tarball(fetched_archive):
     with tarfile.open(archive) as bundle:
         members = bundle.getnames()
     assert any(m.endswith("lib/libonnxruntime.dylib") for m in members)
+
+
+def test_verify_library_arch_rejects_x86_64_for_x86(tmp_path):
+    """Regression: substring matching let an x86_64 binary satisfy an
+    `x86` expectation ('x86' in 'x86_64'). Architectures must match as
+    whole tokens."""
+    x64 = arch_file(macho(0x01000007), tmp_path)
+    with pytest.raises(SystemExit, match="wrong architecture"):
+        fetch_ort.verify_library_arch(x64, "x86")
+
+
+def test_verify_library_arch_rejects_universal_without_exact_slice(tmp_path):
+    universal = arch_file(fat([0x0100000C]), tmp_path)
+    with pytest.raises(SystemExit):
+        fetch_ort.verify_library_arch(universal, "x86_64")

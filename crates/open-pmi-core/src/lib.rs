@@ -26,7 +26,7 @@ pub mod registry;
 
 pub use artifact::{
     install_staged, promote_trained_dir, read_model_dir, safe_join, sha256_bytes, sha256_file,
-    validate_staged, ImportReport, StagedFiles,
+    validate_staged, write_atomic, ImportReport, StagedFiles,
 };
 pub use dataset::{
     load_dataset, summarize_binary, ClassificationSummary, EvalDataset, EvalRow, ScoredRow,
@@ -36,8 +36,8 @@ pub use experiments::{
 };
 pub use legacy::manifest_from_legacy;
 pub use manifest::{
-    ArtifactFormat, ClassLabels, CsvRef, DatasetRef, FeatureTransform, InputField, InputKind,
-    Manifest, OutputSpec, TaskKind, MANIFEST_SCHEMA_VERSION,
+    is_valid_model_id, ArtifactFormat, ClassLabels, CsvRef, DatasetRef, FeatureTransform,
+    InputField, InputKind, Manifest, OutputSpec, TaskKind, MANIFEST_SCHEMA_VERSION,
 };
 pub use output::{interpret_batch, interpret_row, Prediction, RawTensor};
 pub use preprocess::{build_features, coerce_input, RawValue};

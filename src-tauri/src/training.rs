@@ -69,6 +69,56 @@ pub struct TrainingSpec {
     pub dataset: String,
 }
 
+/// The dataset files the desktop training pipeline is allowed to read.
+/// Mirrors the allowlist of the `read_dataset` command so a spec cannot
+/// reference files outside the bundled data directory.
+pub const ALLOWED_DATASETS: [&str; 4] = [
+    "titanic.csv",
+    "diabetes.csv",
+    "iris-setosa.csv",
+    "wine-class.csv",
+];
+
+impl TrainingSpec {
+    /// Validate a spec from the webview before anything is joined onto a
+    /// filesystem path. `script` and `dataset` arrive as arbitrary
+    /// strings: without this check `../../evil.py` executes arbitrary
+    /// Python and `../..` in a model id reads outside the models root.
+    pub fn validate(&self, training_dir: &std::path::Path) -> Result<(), anyhow::Error> {
+        if !open_pmi_core::is_valid_model_id(&self.model_id) {
+            bail!(
+                "model_id '{}' is not a lowercase [a-z0-9-] slug",
+                self.model_id
+            );
+        }
+        // The script must be a single plain file name inside training_dir.
+        let script = self.script.trim();
+        if script.is_empty()
+            || script.len() > 128
+            || script.contains('/')
+            || script.contains('\\')
+            || script.contains("..")
+            || script.starts_with('.')
+        {
+            bail!("training script '{script}' is not a plain file name");
+        }
+        if !training_dir.join(script).is_file() {
+            bail!(
+                "training script '{script}' does not exist in {}",
+                training_dir.display()
+            );
+        }
+        if !ALLOWED_DATASETS.contains(&self.dataset.as_str()) {
+            bail!(
+                "dataset '{}' is not one of the bundled datasets: {}",
+                self.dataset,
+                ALLOWED_DATASETS.join(", ")
+            );
+        }
+        Ok(())
+    }
+}
+
 /// Internal mutable state per job.
 struct JobInner {
     id: String,
@@ -126,6 +176,8 @@ impl TrainingManager {
                  training dependencies (python/requirements.txt) or set OPEN_PMI_PYTHON"
             );
         }
+        // Reject unsafe or dangling specs before a job exists.
+        spec.validate(&app.state::<crate::state::AppState>().training_dir)?;
         let id = generate_run_id("job");
         let job = Arc::new(Mutex::new(JobInner {
             id: id.clone(),
@@ -163,7 +215,9 @@ impl TrainingManager {
             .lock()
             .map_err(|e| anyhow::anyhow!("job queue poisoned: {e}"))?;
         for job in jobs.iter() {
-            let mut inner = job.lock().map_err(|e| anyhow::anyhow!("job poisoned: {e}"))?;
+            let mut inner = job
+                .lock()
+                .map_err(|e| anyhow::anyhow!("job poisoned: {e}"))?;
             if inner.id != job_id {
                 continue;
             }
@@ -198,7 +252,9 @@ impl TrainingManager {
             .map_err(|e| anyhow::anyhow!("job queue poisoned: {e}"))?;
         let mut snapshots = Vec::new();
         for job in jobs.iter() {
-            let inner = job.lock().map_err(|e| anyhow::anyhow!("job poisoned: {e}"))?;
+            let inner = job
+                .lock()
+                .map_err(|e| anyhow::anyhow!("job poisoned: {e}"))?;
             snapshots.push(snapshot_of(&inner));
         }
         Ok(snapshots)
@@ -259,27 +315,46 @@ fn run_job(app: tauri::AppHandle, job: Arc<Mutex<JobInner>>, slot: QueueSlot) {
         }
         *guard = true;
     }
-    let result = run_job_inner(&app, job.clone());
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_job_inner(&app, job.clone())
+    }))
+    .unwrap_or_else(|panic| Err(anyhow::anyhow!("training worker panicked: {panic:?}")));
     // Release the slot.
     if let Ok(mut guard) = slot.0.lock() {
         *guard = false;
         slot.1.notify_one();
     }
     if let Err(error) = result {
-        let (model_id, _) = {
-            let inner = job.lock().map(|inner| (inner.model_id.clone(), inner.id.clone())).ok();
+        let (model_id, job_id) = {
+            let inner = job
+                .lock()
+                .map(|inner| (inner.model_id.clone(), inner.id.clone()))
+                .ok();
             match inner {
                 Some(pair) => pair,
                 None => return,
             }
         };
         eprintln!("training job failed: {error:#}");
-        emit_update(&app, &model_id, JobStatus::Failed);
+        // A job whose worker returned an error must never stay `Running`
+        // forever — mark it failed so it shows up and can be cleared.
+        if let Ok(mut inner) = job.lock() {
+            if inner.status == JobStatus::Running {
+                inner.status = JobStatus::Failed;
+                inner.ended_at = Some(now_iso());
+                inner.error = Some(format!("{error:#}"));
+            }
+        }
+        emit_event(
+            &app,
+            "training://update",
+            json!({ "job_id": job_id, "model_id": model_id, "status": JobStatus::Failed }),
+        );
     }
 }
 
 fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()> {
-    let (job_id, model_id, script, dataset) = {
+    let (job_id, model_id, script, dataset, started_at) = {
         let mut inner = job
             .lock()
             .map_err(|e| anyhow::anyhow!("job poisoned: {e}"))?;
@@ -295,6 +370,7 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
             inner.model_id.clone(),
             inner.script.clone(),
             inner.dataset_file.clone(),
+            inner.started_at.clone(),
         )
     };
     emit_event(
@@ -316,19 +392,32 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
     let started = Instant::now();
     let script_path = training_dir.join(&script);
     if !script_path.is_file() {
-        fail_job(app, &job, &model_id, format!("training script not found: {}", script_path.display()));
+        fail_job(
+            app,
+            &job,
+            &model_id,
+            format!("training script not found: {}", script_path.display()),
+        );
         return Ok(());
     }
     let dataset_path = data_dir.join(&dataset);
     if !dataset_path.is_file() {
-        fail_job(app, &job, &model_id, format!("dataset not found: {}", dataset_path.display()));
+        fail_job(
+            app,
+            &job,
+            &model_id,
+            format!("dataset not found: {}", dataset_path.display()),
+        );
         return Ok(());
     }
 
     // Train into an isolated staging root: the live model directory is
     // only replaced after the fresh output fully validates (below), so
     // a failed run can never destroy the previously working model.
-    let staging_root = models_dir.join(format!(".staging-{model_id}"));
+    // The staging root is unique per job so a concurrent import (which
+    // stages under `.staging-<id>-import-*`) can never write into — or
+    // delete — this run's staging area.
+    let staging_root = models_dir.join(format!(".staging-{model_id}-{job_id}"));
     if let Err(error) = std::fs::remove_dir_all(&staging_root) {
         if error.kind() != std::io::ErrorKind::NotFound {
             fail_job(
@@ -369,6 +458,19 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
         .current_dir(script_path.parent().unwrap_or(std::path::Path::new(".")))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // Give the training process its own process group: a killed job must
+    // not be able to signal or hold hostage the app's process group.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
+    }
 
     let mut child = match command.spawn() {
         Ok(child) => child,
@@ -392,13 +494,56 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
         inner.child = Some(child_arc.clone());
     }
 
+    // Cancellation must not depend on the process printing output: a
+    // silent script would otherwise run to completion while the UI
+    // already shows `Cancelled`. A watcher polls the job status and
+    // kills the process the moment cancellation is requested. It exits
+    // once the process is reaped (or was killed).
+    {
+        let watcher_job = job.clone();
+        let watcher_child = child_arc.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            let cancelled = watcher_job
+                .lock()
+                .map(|inner| inner.status == JobStatus::Cancelled)
+                .unwrap_or(false);
+            if let Ok(mut child) = watcher_child.lock() {
+                match child.try_wait() {
+                    Ok(Some(_)) => break, // process already exited
+                    Ok(None) => {
+                        if cancelled {
+                            let _ = child.kill();
+                        }
+                    }
+                    Err(_) => break,
+                }
+            } else {
+                break;
+            }
+        });
+    }
+    // A cancel that arrived between spawn and the child handle being
+    // registered must still take effect.
+    if job
+        .lock()
+        .map(|inner| inner.status == JobStatus::Cancelled)
+        .unwrap_or(false)
+    {
+        if let Ok(mut child) = child_arc.lock() {
+            let _ = child.kill();
+        }
+    }
+
     // Capture stderr on a side thread (never block on both pipes).
     let stderr_tail = Arc::new(Mutex::new(Vec::new()));
     let stderr_writer = stderr_tail.clone();
     std::thread::spawn(move || {
         let reader = BufReader::new(stderr);
         for line in reader.lines().map_while(Result::ok) {
-            let Ok(mut tail) = stderr_writer.lock() else { break };
+            let Ok(mut tail) = stderr_writer.lock() else {
+                break;
+            };
             tail.push(line);
             if tail.len() > LOG_TAIL_LINES {
                 tail.remove(0);
@@ -419,7 +564,10 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
                     .get("percent")
                     .and_then(Json::as_u64)
                     .map(|v| v as u8);
-                let step = progress.get("step").and_then(Json::as_str).map(str::to_string);
+                let step = progress
+                    .get("step")
+                    .and_then(Json::as_str)
+                    .map(str::to_string);
                 if let Ok(mut inner) = job.lock() {
                     inner.progress_percent = percent;
                     inner.progress_step = step.clone();
@@ -457,7 +605,12 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
         let mut guard = match child_arc.lock() {
             Ok(guard) => guard,
             Err(error) => {
-                fail_job(app, &job, &model_id, format!("training process handle poisoned: {error}"));
+                fail_job(
+                    app,
+                    &job,
+                    &model_id,
+                    format!("training process handle poisoned: {error}"),
+                );
                 return Ok(());
             }
         };
@@ -503,7 +656,7 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
     // models directory atomically. A custom or older script that wrote
     // straight into the live directory is validated in place without
     // the staged swap.
-    let staged_dir = locate_staged_dir(&staging_root, &model_id);
+    let staged_dir = locate_staged_dir(&staging_root, &model_id)?;
     let output_dir = staged_dir
         .clone()
         .unwrap_or_else(|| models_dir.join(&model_id));
@@ -526,7 +679,7 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
                 model_id: manifest.id.clone(),
                 model_name: manifest.name.clone(),
                 model_version: Some(manifest.version.clone()),
-                started_at: now_iso(),
+                started_at: started_at.clone().unwrap_or_else(now_iso),
                 ended_at: Some(now_iso()),
                 duration_ms,
                 status: ExperimentStatus::Succeeded,
@@ -581,21 +734,44 @@ fn run_job_inner(app: &tauri::AppHandle, job: Arc<Mutex<JobInner>>) -> Result<()
 /// directory inside the staging root, a single sibling when the script
 /// used a different directory name, or `None` when the script wrote
 /// directly into the live models directory (custom or older pipelines).
-fn locate_staged_dir(staging_root: &std::path::Path, model_id: &str) -> Option<std::path::PathBuf> {
+///
+/// An *ambiguous* staging root (several output directories) is a hard
+/// error: falling back to the previously installed model would record
+/// a "successful" experiment for a model that was never installed.
+fn locate_staged_dir(
+    staging_root: &std::path::Path,
+    model_id: &str,
+) -> Result<Option<std::path::PathBuf>, anyhow::Error> {
     let expected = staging_root.join(model_id);
     if expected.is_dir() {
-        return Some(expected);
+        return Ok(Some(expected));
     }
     let mut directories: Vec<std::path::PathBuf> = std::fs::read_dir(staging_root)
-        .ok()?
+        .ok()
+        .into_iter()
+        .flatten()
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.path())
         .filter(|path| path.is_dir())
         .collect();
-    if directories.len() == 1 {
-        return directories.pop();
+    match directories.len() {
+        0 => Ok(None),
+        1 => Ok(directories.pop()),
+        _ => {
+            let names: Vec<String> = directories
+                .iter()
+                .map(|path| {
+                    path.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                })
+                .collect();
+            bail!(
+                "the training script produced several output directories in the staging root \
+                 ({names:?}); cannot tell which one is the model",
+            )
+        }
     }
-    None
 }
 
 /// Validate one finished training output: the manifest must parse, the

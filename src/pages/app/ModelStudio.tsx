@@ -165,6 +165,9 @@ export function ModelStudioPage() {
                     ?.unloadModel(manifest.id)
                     .then(() => refreshRegistry())
                     .then(() => toast({ title: t('toast.modelUnloaded', { name: manifest.name }), variant: 'info' }))
+                    .catch((error) =>
+                      toast({ title: t('toast.modelLoadFailed'), body: String(error), variant: 'error' }),
+                    )
                 }
               >
                 {t('studio.unloadModel')}

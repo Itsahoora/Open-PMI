@@ -109,7 +109,7 @@ export function RuntimeScope({ children }: { children: React.ReactNode }) {
         await refresh();
         setReady(true);
 
-        unsubscribe = created.onTrainingEvent((event: TrainingEvent) => {
+        const stop = created.onTrainingEvent((event: TrainingEvent) => {
           if (event.type === 'log') {
             setJobs((previous) =>
               previous.map((job) =>
@@ -141,6 +141,14 @@ export function RuntimeScope({ children }: { children: React.ReactNode }) {
             }
           }
         });
+        // Assign immediately: a remount/unmount that races the awaits
+        // must not leave the listener (or the engine provider's
+        // EventSource) subscribed forever.
+        if (disposed) {
+          stop();
+        } else {
+          unsubscribe = stop;
+        }
       } catch (cause) {
         if (!disposed) {
           setError(String(cause));

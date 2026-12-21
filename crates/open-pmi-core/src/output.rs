@@ -139,10 +139,7 @@ fn probability_row(tensors: &[RawTensor], row: usize, classes: usize) -> Result<
     // Prefer well-formed [N, classes] float tensors whose rows sum to ~1.
     for tensor in tensors {
         let columns = tensor.column_count();
-        if tensor.data.iter().all(|v| v.is_finite())
-            && (columns == classes || columns >= 2 && classes == 2 && columns == 2)
-            && columns == classes
-        {
+        if tensor.data.iter().all(|v| v.is_finite()) && columns == classes {
             let row_values = take_row(tensor, row, columns);
             if let Some(values) = row_values {
                 let sum: f32 = values.iter().sum();
@@ -198,8 +195,10 @@ fn take_row(tensor: &RawTensor, row: usize, columns: usize) -> Option<Vec<f32>> 
     if columns == 0 {
         return None;
     }
-    let start = row * columns;
-    let end = start + columns;
+    // Checked arithmetic: a hostile tensor shape must not be able to wrap
+    // the index math (debug builds would panic on overflow).
+    let start = row.checked_mul(columns)?;
+    let end = start.checked_add(columns)?;
     if end <= tensor.data.len() {
         Some(tensor.data[start..end].to_vec())
     } else if columns == 1 && row < tensor.data.len() {

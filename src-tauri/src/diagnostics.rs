@@ -32,14 +32,23 @@ pub struct DiagnosticsReport {
     pub warnings: Vec<String>,
 }
 
+/// Recursively sum file sizes without following symlinks: the models
+/// directory is user-writable and a symlink loop must not be able to
+/// overflow the stack.
 fn directory_size(path: &Path) -> u64 {
     let mut total = 0;
     if let Ok(entries) = std::fs::read_dir(path) {
         for entry in entries.filter_map(|entry| entry.ok()) {
             let entry_path = entry.path();
-            if entry_path.is_dir() {
+            // DirEntry::metadata does not traverse symlinks (lstat
+            // semantics), so a symlink loop can neither recurse forever
+            // nor overflow the stack.
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            if metadata.is_dir() {
                 total += directory_size(&entry_path);
-            } else if let Ok(metadata) = entry.metadata() {
+            } else {
                 total += metadata.len();
             }
         }
@@ -59,7 +68,7 @@ pub fn build(state: &AppState, app_version: &str, app_identifier: &str) -> Diagn
                 "status": message,
                 "resident_sessions": loaded.len(),
                 "loaded_models": loaded,
-                "max_resident_sessions": 6,
+                "max_resident_sessions": crate::engine::MAX_RESIDENT_SESSIONS,
                 "library": state
                     .engine
                     .runtime_library
@@ -87,11 +96,16 @@ pub fn build(state: &AppState, app_version: &str, app_identifier: &str) -> Diagn
     });
     if !state.training.python_available() {
         warnings.push(
-            "no Python interpreter found; the Training Lab will not be able to run jobs".to_string(),
+            "no Python interpreter found; the Training Lab will not be able to run jobs"
+                .to_string(),
         );
     }
 
-    let registry = state.registry.read().map(|entries| entries.clone()).unwrap_or_default();
+    let registry = state
+        .registry
+        .read()
+        .map(|entries| entries.clone())
+        .unwrap_or_default();
     let loaded_count = registry
         .iter()
         .filter(|entry| state.engine.is_loaded(&entry.manifest.id))
@@ -107,7 +121,10 @@ pub fn build(state: &AppState, app_version: &str, app_identifier: &str) -> Diagn
         })
         .collect();
     if !broken.is_empty() {
-        warnings.push(format!("{} model(s) failed to load; check the model catalog", broken.len()));
+        warnings.push(format!(
+            "{} model(s) failed to load; check the model catalog",
+            broken.len()
+        ));
     }
 
     let models = json!({
@@ -154,7 +171,7 @@ pub fn build(state: &AppState, app_version: &str, app_identifier: &str) -> Diagn
     });
 
     let mut datasets = Vec::new();
-    for name in ["titanic.csv", "diabetes.csv"] {
+    for name in crate::training::ALLOWED_DATASETS {
         let path = state.data_dir.join(name);
         let entry = json!({
             "name": name,

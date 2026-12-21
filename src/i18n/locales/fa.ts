@@ -228,6 +228,7 @@ export const fa: Record<TranslationKey, string> = {
   'training.startLrTitanic': 'آموزش درون مرورگر — لجستیک (تایتانیک)',
   'training.startLrDiabetes': 'آموزش درون مرورگر — لجستیک (دیابت)',
   'training.queue': 'صف کارها',
+  'training.jobsCount': '{count} کار',
   'training.noJobs': 'هنوز کار آموزشی وجود ندارد',
   'training.cancel': 'لغو',
   'training.clearFinished': 'پاک‌سازی تمام‌شده‌ها',

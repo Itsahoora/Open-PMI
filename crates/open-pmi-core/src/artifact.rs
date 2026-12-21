@@ -28,10 +28,30 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
     hex
 }
 
-/// Compute the SHA-256 of a file (lowercase hex).
+/// Compute the SHA-256 of a file (lowercase hex). Streams in 1 MiB
+/// chunks so hashing a large model does not load it fully into memory.
 pub fn sha256_file(path: &Path) -> Result<String> {
-    let bytes = fs::read(path).with_context(|| format!("could not read {}", path.display()))?;
-    Ok(sha256_bytes(&bytes))
+    use std::io::Read;
+    let file =
+        fs::File::open(path).with_context(|| format!("could not read {}", path.display()))?;
+    let mut reader = std::io::BufReader::new(file);
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 1024 * 1024];
+    loop {
+        let read = reader
+            .read(&mut buffer)
+            .with_context(|| format!("could not read {}", path.display()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        hex.push_str(&format!("{byte:02x}"));
+    }
+    Ok(hex)
 }
 
 /// Read a model directory and return its parsed manifest plus the
@@ -176,10 +196,9 @@ pub fn validate_staged(files: &StagedFiles) -> Result<(Manifest, Vec<String>)> {
 
     match manifest.format {
         ArtifactFormat::Onnx => {
-            if !files.artifact_bytes.starts_with(b"onnx")
-                && !files.artifact_bytes.starts_with(&[0x08])
-            {
-                // ONNX protobuf starts with field 1 (ir_version, varint 0x08…).
+            // ONNX protobufs start with field 1 (ir_version): a leading
+            // 0x08 varint byte. Anything else is probably not a model.
+            if !files.artifact_bytes.starts_with(&[0x08]) {
                 warnings.push(
                     "the artifact does not look like an ONNX protobuf; the runtime may reject it"
                         .to_string(),
@@ -198,11 +217,20 @@ pub fn validate_staged(files: &StagedFiles) -> Result<(Manifest, Vec<String>)> {
 /// Install validated bytes into `models_root/<id>` atomically:
 /// stage into a sibling temp dir, fsync, then rename into place.
 /// The previous version survives until the final rename.
+///
+/// The staging directory name is unique per install: the training
+/// manager stages into `.staging-<model_id>-training`, and two imports
+/// racing for the same id must never share (and thereby destroy) one
+/// staging directory.
 pub fn install_staged(models_root: &Path, files: &StagedFiles) -> Result<ImportReport> {
     let (manifest, mut warnings) = validate_staged(files)?;
     let target_dir = models_root.join(&manifest.id);
 
-    let staging_dir = models_root.join(format!(".staging-{}", manifest.id));
+    let staging_dir = models_root.join(format!(
+        ".staging-{}-import-{}",
+        manifest.id,
+        staging_token()
+    ));
     if staging_dir.exists() {
         // Left over from an interrupted import; safe to discard because
         // staging dirs are never the live copy.
@@ -236,12 +264,11 @@ pub fn install_staged(models_root: &Path, files: &StagedFiles) -> Result<ImportR
         let size = files.artifact_bytes.len() as u64;
 
         // Validate the staged copy in place before swapping.
-        let (staged_manifest, staged_artifact) = read_model_dir(&staging_dir)?;
+        let (_, staged_artifact) = read_model_dir(&staging_dir)?;
         let staged_sha = sha256_file(&staged_artifact)?;
         if staged_sha != sha {
             bail!("staged artifact hash changed during installation");
         }
-        let _ = staged_manifest;
 
         let replaced_existing = swap_into_place(models_root, &staging_dir, &manifest.id)?;
 
@@ -267,17 +294,40 @@ pub fn install_staged(models_root: &Path, files: &StagedFiles) -> Result<ImportR
     result
 }
 
-/// Write bytes to a path in one shot (temp file + rename). The rename is
-/// atomic at the filesystem level; a crash mid-write can only leave a
-/// `.partial` file behind, never a half-written artifact.
+/// Write bytes to a path in one shot: a uniquely named temp file, an
+/// fsync (so a crash cannot leave a zero-length renamed file on
+/// filesystems with delayed allocation), then the atomic rename. A
+/// crash mid-write can only leave a `.partial-*` file behind, never a
+/// half-written artifact, and the unique name keeps concurrent writers
+/// from clobbering each other's temp files.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).with_context(|| "could not create parent directory")?;
     }
-    let temp = path.with_extension("partial");
-    fs::write(&temp, bytes).with_context(|| format!("could not write {}", temp.display()))?;
+    let temp = path.with_extension(format!("partial-{}", staging_token()));
+    {
+        let mut file = fs::File::create(&temp)
+            .with_context(|| format!("could not write {}", temp.display()))?;
+        file.write_all(bytes)
+            .with_context(|| format!("could not write {}", temp.display()))?;
+        // Flush the OS buffer before the rename makes the bytes visible
+        // under the final name.
+        file.sync_all()
+            .with_context(|| format!("could not flush {}", temp.display()))?;
+    }
     fs::rename(&temp, path).with_context(|| format!("could not finalize {}", path.display()))?;
     Ok(())
+}
+
+/// A short unique token for staging/temp names: process id plus a
+/// monotonic counter, so concurrent operations in one process (and
+/// operations from different processes) never collide.
+fn staging_token() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let count = COUNTER.fetch_add(1, Ordering::Relaxed) + 1;
+    format!("{}-{count}", std::process::id())
 }
 
 /**
@@ -316,16 +366,27 @@ fn swap_into_place(models_root: &Path, staged_dir: &Path, model_id: &str) -> Res
             // rename itself fails (locked files on Windows, an indexed
             // directory, …) fall back to a file-by-file copy so the
             // previous model never disappears.
-            if restore_backup(&backup, &target_dir).is_err() {
+            if let Err(restore_error) = restore_backup(&backup, &target_dir) {
                 eprintln!(
-                    "could not restore the previous model from {} to {}",
+                    "could not restore the previous model from {} to {}: {restore_error:#}",
                     backup.display(),
                     target_dir.display()
+                );
+                return Err(error).context(
+                    "installation failed and the previous model could not be restored automatically; \
+                     it is preserved in the hidden .previous directory",
                 );
             }
             return Err(error).context("installation failed; the previous model was restored");
         }
-        let _ = fs::remove_dir_all(&backup);
+        if let Err(cleanup_error) = fs::remove_dir_all(&backup) {
+            // The backup is hidden from the registry (dot-prefixed); a
+            // failed cleanup is noise, not data loss — but report it.
+            eprintln!(
+                "could not remove the old backup {}: {cleanup_error}",
+                backup.display()
+            );
+        }
     } else if let Err(error) = fs::rename(staged_dir, &target_dir) {
         return Err(error).context("could not move the staged model into the registry");
     }
@@ -425,11 +486,10 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// Stand-in artifact bytes that pass the ONNX protobuf sniff
-    /// (registry.rs uses the same convention): ONNX graphs start with
-    /// field 1 (`ir_version`), and this fixture uses the `onnx` prefix
-    /// accepted by `validate_staged` for test doubles.
-    const STAGED_ARTIFACT_BYTES: &[u8] = b"onnx-model-bytes";
+    /// Stand-in artifact bytes that pass the ONNX protobuf sniff: real
+    /// ONNX graphs start with field 1 (`ir_version`), i.e. a leading
+    /// 0x08 varint byte. The rest of the fixture is arbitrary padding.
+    const STAGED_ARTIFACT_BYTES: &[u8] = b"\x08\x04onnx-test-model-bytes";
 
     fn staged_files(id: &str) -> StagedFiles {
         let manifest = json!({

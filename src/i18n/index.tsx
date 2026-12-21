@@ -34,8 +34,16 @@ const I18nContext = createContext<I18nContextValue | undefined>(undefined);
 
 function readStoredLocale(): Locale {
   if (typeof window === 'undefined') return 'fa';
-  const stored = window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_STORAGE_KEY);
-  return stored === 'en' || stored === 'fa' ? stored : 'fa';
+  try {
+    const stored =
+      window.localStorage.getItem(STORAGE_KEY) ??
+      window.localStorage.getItem(LEGACY_STORAGE_KEY);
+    return stored === 'en' || stored === 'fa' ? stored : 'fa';
+  } catch {
+    // Storage disabled (privacy mode / embedded webview): fall back to
+    // the default locale instead of crashing the provider's first render.
+    return 'fa';
+  }
 }
 
 function intlLocale(locale: Locale): string {

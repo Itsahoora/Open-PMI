@@ -42,7 +42,15 @@ pub fn load_dataset(data_dir: &Path, manifest: &Manifest) -> Result<EvalDataset>
     let csv_ref = manifest
         .dataset_csv()
         .context("this model does not reference an evaluation dataset")?;
-    let path: PathBuf = data_dir.join(&csv_ref.file);
+    // The dataset file name comes from an (imported) manifest, so it gets
+    // the same traversal protection as artifact paths: `join` would let
+    // `../..` or an absolute path read any file the process can open.
+    let path: PathBuf = crate::artifact::safe_join(data_dir, &csv_ref.file).with_context(|| {
+        format!(
+            "dataset file '{}' is not a legal relative path",
+            csv_ref.file
+        )
+    })?;
     if !path.is_file() {
         bail!(
             "dataset {} is not available in {}",
@@ -438,6 +446,51 @@ mod tests {
             assert!(inputs.contains_key("pclass"));
         } else {
             eprintln!("titanic.csv not present; skipping integration assertion");
+        }
+    }
+}
+
+#[cfg(test)]
+mod traversal_tests {
+    use super::*;
+    use crate::manifest::tests::minimal_manifest;
+
+    #[test]
+    fn load_dataset_refuses_traversal_in_csv_file() {
+        // Regression: `data_dir.join(csv.file)` let an imported manifest
+        // read any file the process can open (`../../../etc/passwd`,
+        // absolute paths). The file name must now pass the same
+        // traversal guard as artifact paths.
+        for file in [
+            "../secret.csv",
+            "/etc/passwd",
+            "..\\..\\secret.csv",
+            "a/../../b.csv",
+        ] {
+            let mut manifest = minimal_manifest();
+            manifest.dataset = Some(crate::manifest::DatasetRef {
+                id: "demo".into(),
+                name: "Demo".into(),
+                source: String::new(),
+                samples: None,
+                target: None,
+                description: None,
+                csv: Some(crate::manifest::CsvRef {
+                    file: file.into(),
+                    column_map: Default::default(),
+                    target_column: None,
+                }),
+            });
+            let result = load_dataset(std::path::Path::new("/tmp"), &manifest);
+            assert!(
+                result.is_err(),
+                "load_dataset accepted a traversal dataset path: {file}"
+            );
+            let error = result.unwrap_err().to_string();
+            assert!(
+                error.contains("not a legal relative path"),
+                "wrong error for {file}: {error}"
+            );
         }
     }
 }

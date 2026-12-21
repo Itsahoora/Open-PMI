@@ -27,8 +27,9 @@
   URL opening, file dialogs). The CSP allows same-origin resources and
   the GitHub releases endpoint only.
 - No telemetry. No remote datasets. Network access happens only for
-  user-triggered actions (update checks, requested model downloads,
-  web fonts).
+  user-triggered actions (update checks, requested model downloads).
+  Fonts ship with the application (`font-src 'self' data:`); nothing is
+  fetched from a remote host at runtime.
 
 ## Reporting a vulnerability
 
