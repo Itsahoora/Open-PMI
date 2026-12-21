@@ -35,9 +35,12 @@ Usage:
 only needs overriding for experiments.
 
 ``--target`` takes a Rust/Tauri target triple and overrides host
-autodetection — required when cross-building (for example the macOS x64
-installer is built on an arm64 runner, where host detection would fetch
-an arm64 dylib that can never load in the x86_64 app).
+autodetection — required when cross-building (for example building the
+macOS x64 installer from an arm64 Mac, where host detection would fetch
+an arm64 dylib that can never load in the x86_64 app). The release
+workflow passes it explicitly on every fetch, including on the
+architecture-matched runners (macos-26 / macos-26-intel), so the archive
+follows the app's target rather than whatever the host happens to be.
 
 The script downloads from https://github.com/microsoft/onnxruntime/releases
 and verifies that the archive actually contains the expected library for

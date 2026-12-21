@@ -34,10 +34,17 @@ would reject the 1.23.2 dylib at startup.
 
 `tools/fetch_ort.py` enforces the strategy: pinned SHA-256 verification,
 a hard failure on 404s (listing the known-good versions) and a binary
-CPU-architecture check of the extracted library, so a cross-build (the
-macOS x64 installer is built on an arm64 runner) can never package an
-arm64 dylib inside the x86_64 app. `python/tests/test_fetch_ort.py`
-regression-tests all of this, including real archive downloads in CI.
+CPU-architecture check of the extracted library, so the archive always
+matches the requested target — a cross-build (for example building the
+macOS x64 installer from an arm64 Mac) can never package an arm64 dylib
+inside the x86_64 app. `python/tests/test_fetch_ort.py` regression-tests
+all of this, including real archive downloads in CI.
+
+The release workflow builds each macOS architecture natively: `macos-arm64`
+runs on the Apple-silicon runner (`macos-26`) and `macos-x64` runs on the
+Intel runner (`macos-26-intel`), so both `.dmg` installers are produced by
+their own architecture's toolchain. (`macos-latest` is arm64-only and must
+not be used for the x86_64 target.)
 
 ## Native runtime resolution (desktop)
 

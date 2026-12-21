@@ -63,12 +63,17 @@ jobs:
             ort_target: x86_64-unknown-linux-gnu
             ort_version: '1.31.0'
           - label: macos-arm64
-            os: macos-latest
+            # Native Apple-silicon runner (macOS 26). macos-latest is
+            # arm64-only, so it can only ever build the aarch64 target.
+            os: macos-26
             args: '--target aarch64-apple-darwin'
             ort_target: aarch64-apple-darwin
             ort_version: '1.31.0'
           - label: macos-x64
-            os: macos-latest
+            # Native Intel runner (macOS 26) — the only hosted label that
+            # is x86_64. macos-latest (arm64) forced this build to
+            # cross-compile; now both .dmg artifacts are built natively.
+            os: macos-26-intel
             args: '--target x86_64-apple-darwin'
             ort_target: x86_64-apple-darwin
             # 1.31.0 publishes no osx-x86_64 archive (that 404 broke the
@@ -95,19 +100,27 @@ jobs:
           npm run train:all
       - name: Fetch the platform ONNX Runtime
         if: matrix.os != 'windows-latest'
-        # --target is load-bearing: the macOS x64 build runs on an arm64
-        # runner, where host autodetection would fetch an arm64 dylib that
-        # can never load inside the x86_64 app bundle. The runtime version
-        # is explicit per matrix target (see ort_version above) — never
-        # silently substitute another version or architecture. Both 1.31.0
-        # and 1.23.2 satisfy the Rust ort crate's api-23 contract; the
-        # fetch script verifies each archive's pinned SHA-256 and the
-        # extracted library's CPU architecture. Windows keeps the committed
+        # Each macOS runner now matches its build target (arm64 runner ->
+        # aarch64 build, Intel runner -> x86_64 build), but --target stays
+        # load-bearing: it pins the ONNX Runtime archive to the
+        # architecture the app bundles instead of trusting host
+        # autodetection, so a runner or host change can never package the
+        # wrong dylib. The runtime version is explicit per matrix target
+        # (see ort_version above) — never silently substitute another
+        # version or architecture. Both 1.31.0 and 1.23.2 satisfy the Rust
+        # ort crate's api-23 contract; the fetch script verifies each
+        # archive's pinned SHA-256 and the extracted library's CPU
+        # architecture. Windows keeps the committed
         # src-tauri/runtime/onnxruntime.dll (1.31.0).
         run: python tools/fetch_ort.py --target ${{ matrix.ort_target }} --version ${{ matrix.ort_version }}
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          # Each macOS runner now matches its build target natively, so a
+          # job only installs the Rust target it builds with — a no-op on
+          # the matching host, and explicit insurance if GitHub ever moves
+          # a label to a different architecture. (matrix.ort_target holds
+          # exactly the Rust target triple this job compiles for.)
+          targets: ${{ contains(matrix.os, 'macos') && matrix.ort_target || '' }}
       - name: Build desktop installers
         uses: tauri-apps/tauri-action@v0
         env:
