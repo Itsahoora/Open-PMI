@@ -57,8 +57,7 @@ impl AppState {
 /// Reload every model directory entry (kept for full refreshes).
 pub fn reload_registry(app: &tauri::AppHandle) {
     let state = app.state::<AppState>();
-    let entries = open_pmi_core::scan_models_root(&state.models_dir, &state.models_dir_string())
-        .unwrap_or_default();
+    let entries = open_pmi_core::scan_models_root(&state.models_dir).unwrap_or_default();
     if let Ok(mut registry) = state.registry.write() {
         *registry = entries;
     };
@@ -79,8 +78,12 @@ pub fn reload_registry(app: &tauri::AppHandle) {
 pub fn reload_model(app: &tauri::AppHandle, model_id: &str) {
     let state = app.state::<AppState>();
     let dir = state.models_dir.join(model_id);
-    let origin = state.models_dir_string();
-    let entry = open_pmi_core::read_model_entry(&dir, &origin);
+    // The entry's origin is the model's own directory: the engine joins
+    // it with the manifest's relative artifact path, so anything else
+    // (an earlier version passed the models root) makes the fresh
+    // artifact unresolvable — the "successfully retrained model cannot
+    // be loaded" failure.
+    let entry = open_pmi_core::read_model_entry(&dir);
     // The artifact changed on disk: a resident session would keep
     // serving the previous model, so it is dropped and lazily reloaded
     // from the fresh entry on the next use.
@@ -98,12 +101,6 @@ pub fn reload_model(app: &tauri::AppHandle, model_id: &str) {
             None => registry.push(entry),
         }
     };
-}
-
-impl AppState {
-    fn models_dir_string(&self) -> String {
-        self.models_dir.display().to_string()
-    }
 }
 
 /// Convenience helper producing a JSON description of the storage layout.

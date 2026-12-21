@@ -6,8 +6,20 @@ project was originally developed on. Polar Observatory is platform-aware:
 Linux x64 and macOS builds fetch their own library instead of pretending
 the DLL works everywhere.
 
+The fetched version must match the Rust ``ort`` crate's API level: the
+desktop shell builds with ``ort 2.0.0-rc.15`` + ``api-31``, which requires
+ONNX Runtime >= 1.31 (the committed Windows DLL is 1.31.0). Fetching an
+older release makes ``init_from`` fail with "expected version >= 1.31.x",
+which is how Linux and macOS builds silently lost native inference.
+
 Usage:
-    python tools/fetch_ort.py [--version 1.20.1] [--dest src-tauri/runtime]
+    python tools/fetch_ort.py [--version 1.31.0] [--dest src-tauri/runtime]
+                              [--target x86_64-apple-darwin]
+
+``--target`` takes a Rust/Tauri target triple and overrides host
+autodetection — required when cross-building (for example the macOS x64
+installer is built on an arm64 runner, where host detection would fetch
+an arm64 dylib that can never load in the x86_64 app).
 
 The script downloads from https://github.com/microsoft/onnxruntime/releases
 and verifies that the archive actually contains the expected library for
@@ -25,7 +37,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-DEFAULT_VERSION = "1.20.1"
+DEFAULT_VERSION = "1.31.0"
 
 PLATFORMS = {
     ("linux", "x86_64"): "linux-x64",
@@ -33,6 +45,15 @@ PLATFORMS = {
     ("darwin", "arm64"): "osx-arm64",
     ("windows", "AMD64"): "win-x64",
     ("windows", "x86"): "win-x86",
+}
+
+# Rust/Tauri target triple -> (system, machine) used by PLATFORMS.
+TARGET_TRIPLES = {
+    "x86_64-unknown-linux-gnu": ("linux", "x86_64"),
+    "x86_64-pc-windows-msvc": ("windows", "AMD64"),
+    "x86_64-pc-windows-gnu": ("windows", "AMD64"),
+    "aarch64-apple-darwin": ("darwin", "arm64"),
+    "x86_64-apple-darwin": ("darwin", "x86_64"),
 }
 
 LIBRARY_NAMES = {
@@ -46,7 +67,15 @@ PROVIDERS_NAMES = {
 }
 
 
-def detect_target() -> tuple[str, str]:
+def detect_target(triple: str | None = None) -> tuple[str, str]:
+    if triple:
+        normalized = triple.lower().strip()
+        if normalized not in TARGET_TRIPLES:
+            raise SystemExit(
+                f"Unknown target triple '{triple}'. Supported: {sorted(TARGET_TRIPLES)}"
+            )
+        return TARGET_TRIPLES[normalized]
+
     import platform
 
     system = platform.system().lower()
@@ -106,13 +135,20 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", default=DEFAULT_VERSION)
     parser.add_argument(
+        "--target",
+        help=(
+            "Rust/Tauri target triple (e.g. x86_64-apple-darwin). Defaults to the"
+            " host platform; pass it explicitly when cross-building."
+        ),
+    )
+    parser.add_argument(
         "--dest",
         type=Path,
         default=Path(__file__).resolve().parents[1] / "src-tauri" / "runtime",
     )
     args = parser.parse_args()
 
-    (system, machine) = detect_target()
+    (system, machine) = detect_target(args.target)
     print(f"Platform: {system} {machine}")
     archive = download(args.version, PLATFORMS[(system, machine)])
     library, extras = extract_library(archive, system)

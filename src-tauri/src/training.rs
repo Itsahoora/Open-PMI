@@ -638,7 +638,9 @@ fn register_trained_output(
     // is honestly skipped; the promote step still validates structure
     // and integrity.
     if state.engine.runtime_status().is_ok() {
-        let entry = open_pmi_core::read_model_entry(staged_dir, &staged_dir.display().to_string());
+        // The entry's origin is the staged directory itself — the engine
+        // joins it with the manifest's relative artifact path.
+        let entry = open_pmi_core::read_model_entry(staged_dir);
         state
             .engine
             .load(&entry)
