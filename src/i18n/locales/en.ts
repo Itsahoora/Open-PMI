@@ -7,7 +7,7 @@ export const en = {
   // Identity
   'app.name': 'Open-PMI',
   'app.subtitle': 'Solaris Noir',
-  'app.fullName': 'Open-PMI — Polar Observatory',
+  'app.fullName': 'Open-PMI — Solaris Noir',
   'app.tagline': 'Personal machine-learning research environment',
   'app.version': 'Version {version}',
 
@@ -179,7 +179,7 @@ export const en = {
   'import.hash': 'Artifact SHA-256',
   'import.hashMismatch': 'Integrity check failed: the manifest expects a different hash',
   'import.invalid': 'The manifest does not satisfy the model contract',
-  'installNow': 'Install model',
+  'catalog.installNow': 'Install model',
   'import.done': 'Imported {name} v{version}',
   'import.failed': 'Import failed',
   'import.warnings': 'Review notes',

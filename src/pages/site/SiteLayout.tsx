@@ -5,11 +5,12 @@
 
 import React from 'react';
 import { versionInfo } from '../../pwa/version';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { Snowflake, Github, ArrowRight, ShieldCheck, Cpu, Layers, Boxes, FlaskConical, Download, Globe2, FileText } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { isTauriEnvironment } from '../../runtime/detect';
 import { publicAsset } from '../../runtime/public-asset';
+import { GradientButton, GradientText } from '../../design/gradient';
 
 export function SiteLayout() {
   const { t } = useI18n();
@@ -54,11 +55,13 @@ export function SiteLayout() {
 
       <Outlet />
 
-      <footer className="site-footer">
+      {/* Registered snow accumulation surface — the welcome screen's
+          demonstration of the physics engine. */}
+      <footer className="site-footer" data-snow-surface="accumulate">
         <div className="max-w-[1120px] mx-auto flex flex-wrap items-center gap-4">
           <Snowflake size={14} className="text-polar-accent" />
           <span>
-            Open-PMI — <span className="mono ltr-embed">v{version}</span> · {t('site.footer.license')}
+            Open-PMI {t('app.subtitle')} — <span className="mono ltr-embed">v{version}</span> · {t('site.footer.license')}
           </span>
           <a
             className="flex items-center gap-1.5 hover:text-polar-text transition-colors ltr-embed"
@@ -92,22 +95,26 @@ function SiteNavLink({ to, children }: { to: string; children: React.ReactNode }
 
 export function SiteHome() {
   const { t } = useI18n();
+  const navigate = useNavigate();
   const inTauri = isTauriEnvironment();
   return (
     <main className="site-shell">
       <section className="site-hero">
-        <p className="eyebrow mb-3">{t('site.tagline')}</p>
+        <p className="eyebrow mb-3 flex items-center gap-1.5">
+          <Snowflake size={11} aria-hidden="true" />
+          {t('app.subtitle')} · {t('site.tagline')}
+        </p>
         <h1 className="text-[clamp(1.9rem,4.6vw,3.2rem)] font-bold leading-[1.15] tracking-tight max-w-3xl">
-          {t('site.hero.title')}
+          <GradientText>{t('site.hero.title')}</GradientText>
         </h1>
         <p className="text-polar-secondary mt-4 max-w-2xl text-[0.95rem] leading-relaxed">
           {t('site.hero.body')}
         </p>
         <div className="flex flex-wrap gap-3 mt-7">
-          <Link to="/app" className="polar-btn polar-btn-primary">
+          <GradientButton onClick={() => navigate('/app')}>
             {t('site.hero.cta')}
             <ArrowRight size={15} className="rtl:rotate-180" />
-          </Link>
+          </GradientButton>
           <Link to="/download" className="polar-btn polar-btn-secondary">
             <Download size={15} />
             {t('site.hero.desktop')}

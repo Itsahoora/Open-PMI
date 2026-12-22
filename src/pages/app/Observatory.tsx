@@ -6,9 +6,11 @@
 
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Boxes, FlaskConical, ScatterChart, Upload, AlertTriangle } from 'lucide-react';
+import { ArrowRight, Boxes, FlaskConical, ScatterChart, Upload, AlertTriangle, Snowflake } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { useRuntime } from '../../runtime/context';
+import { clearPredictions, usePredictions } from '../../state/predictions';
+import { GradientButton, GradientHero, GradientText } from '../../design/gradient';
 import {
   EmptyState,
   GlassButton,
@@ -23,6 +25,7 @@ export function ObservatoryPage() {
   const { t, formatNumber, formatDate } = useI18n();
   const navigate = useNavigate();
   const { registry, capabilities, experiments, ready, refresh } = useRuntime();
+  const predictions = usePredictions();
 
   if (!ready) return <LoadingPlate />;
 
@@ -42,7 +45,35 @@ export function ObservatoryPage() {
 
   return (
     <>
-      <PageHeader title={t('observatory.title')} subtitle={t('observatory.subtitle')} />
+      {/* Welcome hero — the signature gradient sweep on a quiet surface */}
+      <GradientHero className="instrument mb-4">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+          <div className="min-w-0">
+            <p className="eyebrow mb-1 flex items-center gap-1.5">
+              <Snowflake size={11} aria-hidden="true" />
+              {t('app.subtitle')}
+            </p>
+            <h1 className="display-title">
+              <GradientText>{t('observatory.title')}</GradientText>
+            </h1>
+            <p className="text-sm text-polar-secondary mt-1">{t('observatory.subtitle')}</p>
+          </div>
+          <div className="flex flex-wrap gap-2 sm:ms-auto sm:self-center">
+            <GradientButton onClick={() => navigate('/app/catalog')}>
+              <Boxes size={15} />
+              <span>{t('observatory.action.exploreModels')}</span>
+            </GradientButton>
+            <button
+              type="button"
+              className="polar-btn polar-btn-secondary"
+              onClick={() => navigate('/app/training')}
+            >
+              <FlaskConical size={15} />
+              <span>{t('observatory.action.train')}</span>
+            </button>
+          </div>
+        </div>
+      </GradientHero>
 
       <div className="grid gap-4 lg:grid-cols-12">
         {/* Runtime readouts */}
@@ -210,8 +241,59 @@ export function ObservatoryPage() {
           )}
         </Instrument>
 
-        {/* Recent experiments + notices */}
+        {/* Recent experiments + predictions + notices */}
         <div className="lg:col-span-5 grid gap-4 content-start">
+          <Instrument
+            title={t('predictions.recentTitle')}
+            eyebrow="predictions"
+            actions={
+              predictions.length > 0 ? (
+                <span className="flex items-center gap-2">
+                  <span className="text-xs text-polar-muted">
+                    {t('predictions.recorded', { count: String(predictions.length) })}
+                  </span>
+                  <button
+                    type="button"
+                    className="polar-btn polar-btn-ghost text-xs"
+                    onClick={() => clearPredictions()}
+                  >
+                    {t('predictions.clear')}
+                  </button>
+                </span>
+              ) : undefined
+            }
+          >
+            {predictions.length === 0 ? (
+              <EmptyState title={t('predictions.empty')} seasonal={false} />
+            ) : (
+              <div className="grid gap-2">
+                {predictions.slice(0, 4).map((prediction) => (
+                  <button
+                    key={prediction.id}
+                    type="button"
+                    className="glass-2 px-3 py-2 flex items-center gap-3 text-start"
+                    onClick={() => navigate(`/app/models/${prediction.modelId}`)}
+                  >
+                    <span className="polar-badge polar-badge-accent shrink-0">
+                      {prediction.modelName}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm truncate">{prediction.label}</span>
+                      <span className="block text-xs text-polar-muted">
+                        {formatDate(new Date(prediction.timestamp).toISOString())}
+                      </span>
+                    </span>
+                    {prediction.confidence !== undefined && (
+                      <span className="ms-auto mono text-xs text-polar-muted ltr-embed">
+                        {formatNumber(prediction.confidence, 2)}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Instrument>
+
           <Instrument
             title={t('observatory.experimentsTitle')}
             eyebrow="experiments"

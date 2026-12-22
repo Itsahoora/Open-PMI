@@ -7,7 +7,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   Compass,
   Boxes,
@@ -45,7 +45,6 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const { theme, setTheme } = useTheme();
   const { registry } = useRuntime();
   const navigate = useNavigate();
-  const location = useLocation();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -141,7 +140,6 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   }, [selected, open]);
 
   if (!open) return null;
-  const _ = location; // palette reacts to navigation via memo deps
 
   return (
     <div

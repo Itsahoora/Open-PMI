@@ -10,7 +10,7 @@ export const fa: Record<TranslationKey, string> = {
   // هویت
   'app.name': 'Open-PMI',
   'app.subtitle': 'Solaris Noir',
-  'app.fullName': 'رصدخانهٔ قطبی Open-PMI',
+  'app.fullName': 'Open-PMI — Solaris Noir',
   'app.tagline': 'محیط پژوهش شخصی یادگیری ماشین',
   'app.version': 'نسخه {version}',
 
@@ -182,7 +182,7 @@ export const fa: Record<TranslationKey, string> = {
   'import.hash': 'SHA-256 پروندهٔ مدل',
   'import.hashMismatch': 'اعتبارسنجی درستی شکست خورد: فرامان هش دیگری را انتظار دارد',
   'import.invalid': 'فرامان قرارداد مدل را برآورده نمی‌کند',
-  'installNow': 'نصب مدل',
+  'catalog.installNow': 'نصب مدل',
   'import.done': '{name} نسخه {version} درون‌ریزی شد',
   'import.failed': 'درون‌ریزی شکست خورد',
   'import.warnings': 'یادداشت‌های بازبینی',
