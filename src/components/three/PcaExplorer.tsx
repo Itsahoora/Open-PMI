@@ -89,7 +89,9 @@ export function PcaExplorer({
   }, [datasetKey, classes.length]);
 
   const classColor = useMemo<(value: number | null) => number>(() => {
-    const palette = [0x81b2e6, 0x54a884, 0xd6546a, 0xe2a54c, 0x9a6cc8];
+    // Solaris Noir chart palette — signal gold leads, then distinguishable
+    // semantic hues for the remaining classes; null stays neutral.
+    const palette = [0xf5c542, 0x5ea87a, 0xd6546a, 0x7a94b8, 0x9a6cc8];
     return (value: number | null) => {
       if (value === null) return 0x7f8ba3;
       const index = classes.indexOf(value);
@@ -165,8 +167,8 @@ export function PcaExplorer({
           return new THREE.Line(geometry, material);
         };
         const bounds = 3.2;
-        axesGroup.add(axis(0x81b2e6, [bounds, 0, 0]));
-        axesGroup.add(axis(0x54a884, [0, bounds, 0]));
+        axesGroup.add(axis(0xc99420, [bounds, 0, 0]));
+        axesGroup.add(axis(0x5ea87a, [0, bounds, 0]));
         axesGroup.add(axis(0xd6546a, [0, 0, bounds]));
         scene.add(axesGroup);
 

@@ -1,8 +1,8 @@
 [package]
 name = "open-pmi-core"
-version = "0.2.0"
+version = "3.0.0"
 edition = "2021"
-description = "Polar Observatory core: model manifests, registry logic, preprocessing, output interpretation, experiments"
+description = "Open-PMI Solaris Noir core: model manifests, registry logic, preprocessing, output interpretation, experiments"
 license = "MIT"
 
 [dependencies]

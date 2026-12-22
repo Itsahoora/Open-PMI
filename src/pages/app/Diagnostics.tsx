@@ -11,6 +11,7 @@ import { useI18n } from '../../i18n';
 import { useRuntime } from '../../runtime/context';
 import { useToast } from '../../state/toasts';
 import { GlassButton, Instrument, KeyValue, LoadingPlate, PageHeader } from '../../design/primitives';
+import { versionInfo } from '../../pwa/version';
 import { formatBytes } from '../../types';
 
 export function DiagnosticsPage() {
@@ -171,7 +172,7 @@ export function DiagnosticsPage() {
       </div>
 
       <p className="text-xs text-polar-muted mt-4">
-        {t('app.version', { version: String(report?.app_version ?? '0.2.0') })} ·{' '}
+        {t('app.version', { version: String(report?.app_version ?? versionInfo.version) })} ·{' '}
         {report && <span>{formatDate(new Date().toISOString())}</span>}
       </p>
     </>

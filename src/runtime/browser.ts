@@ -460,6 +460,15 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
       };
     }
     const manifestResponse = await fetch(publicAsset(`models/${modelId}/manifest.json`));
+    if (!manifestResponse.ok) {
+      // A missing manifest is an honest broken entry — never a JSON
+      // parse error leaking out of fetch.
+      return this.brokenEntry(
+        placeholderManifest(modelId),
+        `manifest models/${modelId}/manifest.json is unavailable`,
+        'builtin',
+      );
+    }
     const manifest = (await manifestResponse.json()) as Manifest;
     return {
       manifest,
@@ -833,9 +842,26 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
       numericColumns[numericColumns.length - 1];
     const featureColumns = numericColumns.filter((column) => column !== targetColumn);
     if (featureColumns.length === 0) {
-      throw new RuntimeError('the dataset has no numeric feature columns for the browser trainer', this.id);
+      // The job is already registered above — fail it honestly instead
+      // of throwing with a ghost "running" entry in the history.
+      job.status = 'failed';
+      job.error = 'the dataset has no numeric feature columns for the browser trainer';
+      job.ended_at = nowIso();
+      this.emit({ type: 'update', job_id: jobId, model_id: spec.model_id, status: 'failed' });
+      throw new RuntimeError(job.error, this.id);
     }
 
+    // Terminating the previous worker would orphan any still-running job —
+    // mark those jobs cancelled before their worker dies.
+    for (const pendingId of this.jobOrder) {
+      const pending = this.jobs.get(pendingId);
+      if (pending && (pending.status === 'running' || pending.status === 'queued')) {
+        pending.status = 'failed';
+        pending.error = 'cancelled by a newer training job';
+        pending.ended_at = nowIso();
+        this.emit({ type: 'update', job_id: pending.id, model_id: pending.model_id, status: 'failed' });
+      }
+    }
     this.worker?.terminate();
     this.worker = new Worker(
       new URL('../workers/logistic.worker.ts', import.meta.url),

@@ -3,16 +3,16 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   OPEN-PMI — POLAR OBSERVATORY
-   Design system: "Polar Glass"
+   OPEN-PMI — SOLARIS NOIR
+   Design system: obsidian surfaces + signal-gold accents
    ---------------------------------------------------------------------------
-   Three complete themes:
-   . . polar  . . . . seasonal default. Midnight blue, aurora light, ice,
-   . . . . . . . . . frosted surfaces, snow accents. Dignified winter.
-   . . observatory  . permanent dark theme. Graphite night, silver
-   . . . . . . . . . instruments, pine green accents. No seasonality.
-   . . daylight  . . permanent light theme. Ice paper, ink text,
-   . . . . . . . . . restrained glacier blue. No seasonality.
+   Three complete themes (IDs preserved from 1.x):
+   . . polar  . . . . seasonal default. Obsidian black, warm gold signal,
+   . . . . . . . . . restrained glow, winter atmosphere. Dignified dark.
+   . . observatory  . permanent dark theme. Graphite night, neutral
+   . . . . . . . . . instruments, the same signal gold. No seasonality.
+   . . daylight  . . permanent light theme. Warm paper, ink text,
+   . . . . . . . . . deep amber accents. No seasonality.
    ========================================================================== */
 
 :root {
@@ -25,9 +25,9 @@
   --font-sans: 'Vazirmatn', 'Segoe UI', Tahoma, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, ui-monospace, monospace;
 
-  /* Radii — instrument geometry: calmer corners, precise feel */
-  --radius-panel: 18px;
-  --radius-control: 10px;
+  /* Radii — tighter instrument geometry: precise, engineered feel */
+  --radius-panel: 10px;
+  --radius-control: 8px;
   --radius-small: 5px;
 
   /* Motion */
@@ -48,53 +48,68 @@
 .polar-theme {
   color-scheme: dark;
 
-  --bg-canvas: 7 14 30;
-  --bg-deep: 4 9 22;
-  --aurora-a: rgba(58, 124, 178, 0.22);
-  --aurora-b: rgba(52, 184, 148, 0.14);
-  --aurora-c: rgba(126, 96, 200, 0.13);
+  --bg-canvas: 9 9 9;
+  --bg-deep: 5 5 5;
+  --aurora-a: rgba(245, 197, 66, 0.06);
+  --aurora-b: rgba(201, 148, 32, 0.045);
+  --aurora-c: rgba(255, 217, 104, 0.035);
   --ambient-aurora: radial-gradient(120% 90% at 18% -10%, var(--aurora-a) 0%, transparent 60%),
     radial-gradient(100% 70% at 92% 4%, var(--aurora-b) 0%, transparent 55%),
     radial-gradient(90% 60% at 50% 115%, var(--aurora-c) 0%, transparent 65%);
 
-  /* Glass tiers: 0 canvas, 1 primary panels, 2 floating, 3 overlays */
-  --surface-0: 9 17 36;
-  --surface-1: 16 28 52;
-  --surface-2: 24 40 68;
-  --surface-3: 32 52 84;
-  --surface-opacity-1: 0.55;
-  --surface-opacity-2: 0.72;
-  --surface-opacity-3: 0.9;
+  /* Surface tiers: 0 canvas, 1 primary panels, 2 floating, 3 overlays.
+     Solaris Noir is mostly opaque — glass is a controlled accent, not a look. */
+  --surface-0: 14 14 14;
+  --surface-1: 20 20 20;
+  --surface-2: 29 29 29;
+  --surface-3: 37 37 37;
+  --surface-opacity-1: 0.88;
+  --surface-opacity-2: 0.94;
+  --surface-opacity-3: 0.985;
 
-  --glass-border: 148 190 235;
-  --glass-border-alpha: 0.14;
-  --glass-border-strong-alpha: 0.3;
-  --glass-inner-highlight: rgba(215, 236, 255, 0.09);
-  --glass-blur: 22px;
+  --glass-border: 41 41 41;
+  --glass-border-alpha: 0.75;
+  --glass-border-strong-alpha: 1;
+  --glass-inner-highlight: rgba(255, 240, 205, 0.045);
+  --glass-blur: 9px;
+  --border-active: 87 69 30;
 
-  --text-primary: 232 240 251;
-  --text-secondary: 168 190 218;
-  --text-muted: 114 138 172;
+  --text-primary: 245 245 240;
+  --text-secondary: 163 163 163;
+  --text-muted: 104 104 104;
 
-  --accent: 129 178 230;
-  --accent-strong: 158 204 245;
-  --accent-ink: 6 16 33;
-  --pine: 74 168 132;
-  --pine-soft: 108 196 162;
+  --accent: 245 197 66;
+  --accent-strong: 255 217 104;
+  --accent-ink: 26 20 5;
+  --pine: 94 158 118;
+  --pine-soft: 128 190 152;
   --cranberry: 214 84 106;
   --cranberry-soft: 232 120 140;
   --warning: 226 165 76;
   --danger: 226 96 108;
-  --success: 74 168 132;
+  --success: 94 158 118;
 
-  --focus-ring: rgba(129, 178, 230, 0.55);
+  --focus-ring: rgba(245, 197, 66, 0.55);
 
-  --shadow-1: 0 10px 34px rgba(2, 6, 18, 0.5), 0 2px 8px rgba(2, 6, 18, 0.4);
-  --shadow-2: 0 18px 52px rgba(2, 6, 18, 0.58), 0 4px 14px rgba(2, 6, 18, 0.45);
-  --snow-alpha: 0.75;
+  --shadow-1: 0 10px 30px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 18px 48px rgba(0, 0, 0, 0.62), 0 4px 12px rgba(0, 0, 0, 0.45);
+  --snow-alpha: 1;
 
-  --chart-grid: rgba(148, 190, 235, 0.12);
-  --chart-axis: rgba(168, 190, 218, 0.6);
+  --chart-grid: rgba(163, 163, 163, 0.1);
+  --chart-axis: rgba(163, 163, 163, 0.55);
+
+  /* The signature sweep: obsidian → deep amber → signal gold → obsidian */
+  --grad-signature: linear-gradient(
+    110deg,
+    rgb(var(--bg-deep)) 0%,
+    #8a6a1c 28%,
+    #c99420 42%,
+    #f5c542 50%,
+    #ffd968 58%,
+    #c99420 68%,
+    #8a6a1c 82%,
+    rgb(var(--bg-deep)) 100%
+  );
 }
 
 /* --------------------------------------------------------------
@@ -103,31 +118,32 @@
 .observatory-theme {
   color-scheme: dark;
 
-  --bg-canvas: 15 17 22;
-  --bg-deep: 10 12 16;
-  --ambient-aurora: radial-gradient(110% 80% at 80% -10%, rgba(112, 122, 140, 0.16) 0%, transparent 60%);
+  --bg-canvas: 17 17 19;
+  --bg-deep: 12 12 14;
+  --ambient-aurora: radial-gradient(110% 80% at 80% -10%, rgba(163, 163, 168, 0.055) 0%, transparent 60%);
 
-  --surface-0: 21 24 30;
-  --surface-1: 28 32 40;
-  --surface-2: 36 41 51;
-  --surface-3: 45 51 63;
-  --surface-opacity-1: 0.6;
-  --surface-opacity-2: 0.78;
-  --surface-opacity-3: 0.94;
+  --surface-0: 22 22 24;
+  --surface-1: 27 27 30;
+  --surface-2: 34 34 38;
+  --surface-3: 42 42 47;
+  --surface-opacity-1: 0.9;
+  --surface-opacity-2: 0.95;
+  --surface-opacity-3: 0.99;
 
-  --glass-border: 158 168 186;
-  --glass-border-alpha: 0.13;
-  --glass-border-strong-alpha: 0.26;
-  --glass-inner-highlight: rgba(226, 232, 240, 0.07);
-  --glass-blur: 18px;
+  --glass-border: 52 52 56;
+  --glass-border-alpha: 0.7;
+  --glass-border-strong-alpha: 1;
+  --glass-inner-highlight: rgba(255, 255, 255, 0.05);
+  --glass-blur: 8px;
+  --border-active: 87 69 30;
 
-  --text-primary: 234 238 245;
-  --text-secondary: 176 184 198;
-  --text-muted: 122 132 150;
+  --text-primary: 240 240 242;
+  --text-secondary: 170 170 176;
+  --text-muted: 116 116 124;
 
-  --accent: 132 156 188;
-  --accent-strong: 160 182 210;
-  --accent-ink: 14 17 24;
+  --accent: 245 197 66;
+  --accent-strong: 255 217 104;
+  --accent-ink: 26 20 5;
   --pine: 92 158 122;
   --pine-soft: 122 182 148;
   --cranberry: 198 102 110;
@@ -136,14 +152,26 @@
   --danger: 216 104 108;
   --success: 92 158 122;
 
-  --focus-ring: rgba(132, 156, 188, 0.5);
+  --focus-ring: rgba(245, 197, 66, 0.5);
 
   --shadow-1: 0 10px 30px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.4);
   --shadow-2: 0 18px 48px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.45);
-  --snow-alpha: 0;
+  --snow-alpha: 0.5;
 
-  --chart-grid: rgba(158, 168, 186, 0.12);
-  --chart-axis: rgba(176, 184, 198, 0.55);
+  --chart-grid: rgba(158, 168, 186, 0.1);
+  --chart-axis: rgba(176, 184, 198, 0.5);
+
+  --grad-signature: linear-gradient(
+    110deg,
+    rgb(var(--bg-deep)) 0%,
+    #7a5f18 28%,
+    #b98d24 42%,
+    #e8c352 50%,
+    #f5c542 58%,
+    #b98d24 68%,
+    #7a5f18 82%,
+    rgb(var(--bg-deep)) 100%
+  );
 }
 
 /* --------------------------------------------------------------
@@ -152,31 +180,32 @@
 .daylight-theme {
   color-scheme: light;
 
-  --bg-canvas: 240 245 250;
-  --bg-deep: 224 232 240;
-  --ambient-aurora: radial-gradient(110% 80% at 20% -10%, rgba(120, 170, 220, 0.18) 0%, transparent 60%);
+  --bg-canvas: 244 242 236;
+  --bg-deep: 231 228 220;
+  --ambient-aurora: radial-gradient(110% 80% at 20% -10%, rgba(201, 148, 32, 0.09) 0%, transparent 60%);
 
-  --surface-0: 245 249 253;
-  --surface-1: 255 255 255;
-  --surface-2: 252 253 255;
+  --surface-0: 240 238 232;
+  --surface-1: 250 249 245;
+  --surface-2: 255 254 250;
   --surface-3: 255 255 255;
-  --surface-opacity-1: 0.7;
-  --surface-opacity-2: 0.85;
-  --surface-opacity-3: 0.97;
+  --surface-opacity-1: 0.9;
+  --surface-opacity-2: 0.96;
+  --surface-opacity-3: 1;
 
-  --glass-border: 96 126 160;
-  --glass-border-alpha: 0.18;
-  --glass-border-strong-alpha: 0.34;
-  --glass-inner-highlight: rgba(255, 255, 255, 0.85);
-  --glass-blur: 16px;
+  --glass-border: 176 170 156;
+  --glass-border-alpha: 0.45;
+  --glass-border-strong-alpha: 0.7;
+  --glass-inner-highlight: rgba(255, 255, 255, 0.8);
+  --glass-blur: 8px;
+  --border-active: 154 116 26;
 
-  --text-primary: 18 30 46;
-  --text-secondary: 72 92 116;
-  --text-muted: 118 138 162;
+  --text-primary: 28 25 18;
+  --text-secondary: 82 76 62;
+  --text-muted: 124 117 102;
 
-  --accent: 58 110 168;
-  --accent-strong: 36 88 142;
-  --accent-ink: 255 255 255;
+  --accent: 158 116 18;
+  --accent-strong: 126 90 12;
+  --accent-ink: 255 251 240;
   --pine: 42 124 96;
   --pine-soft: 58 150 118;
   --cranberry: 182 58 82;
@@ -185,14 +214,26 @@
   --danger: 190 60 66;
   --success: 42 124 96;
 
-  --focus-ring: rgba(58, 110, 168, 0.45);
+  --focus-ring: rgba(158, 116, 18, 0.5);
 
-  --shadow-1: 0 8px 26px rgba(30, 50, 80, 0.14), 0 2px 6px rgba(30, 50, 80, 0.1);
-  --shadow-2: 0 16px 42px rgba(30, 50, 80, 0.18), 0 4px 10px rgba(30, 50, 80, 0.12);
-  --snow-alpha: 0;
+  --shadow-1: 0 8px 26px rgba(48, 40, 22, 0.14), 0 2px 6px rgba(48, 40, 22, 0.1);
+  --shadow-2: 0 16px 42px rgba(48, 40, 22, 0.18), 0 4px 10px rgba(48, 40, 22, 0.12);
+  --snow-alpha: 0.35;
 
-  --chart-grid: rgba(96, 126, 160, 0.16);
-  --chart-axis: rgba(72, 92, 116, 0.6);
+  --chart-grid: rgba(124 117 102 / 0.16);
+  --chart-axis: rgba(82 76 62 / 0.6);
+
+  --grad-signature: linear-gradient(
+    110deg,
+    #2b2413 0%,
+    #8a6a1c 28%,
+    #b98d24 42%,
+    #d9ae4a 50%,
+    #e8c352 58%,
+    #b98d24 68%,
+    #8a6a1c 82%,
+    #2b2413 100%
+  );
 }
 
 /* ==========================================================================
@@ -1024,7 +1065,7 @@ body {
 .progress-fill {
   height: 100%;
   border-radius: 4px;
-  background: linear-gradient(90deg, rgb(var(--accent) / 0.7), rgb(var(--pine-soft) / 0.9));
+  background: linear-gradient(90deg, rgb(var(--accent) / 0.7), rgb(var(--accent-strong) / 0.95));
   transition: width var(--dur-slow) var(--ease-glass);
 }
 
@@ -1205,4 +1246,287 @@ body {
   flex: 1;
   direction: ltr;
   text-align: left;
+}
+
+/* ==========================================================================
+   SOLARIS NOIR — animated gradient system
+   Obsidian → deep amber → signal gold → obsidian. One signature sweep
+   reused everywhere: hero, primary actions, processing, active states.
+   Sweeps animate background-position only (GPU compositing, no layout);
+   they freeze under reduced motion. Gradients never sit behind body text
+   without a solid surface layer.
+   ========================================================================== */
+
+.solaris-gradient {
+  background-image: var(--grad-signature);
+  background-size: 220% 100%;
+  background-position: 0% 50%;
+  animation: solaris-sweep 9s linear infinite;
+}
+
+@keyframes solaris-sweep {
+  from { background-position: 0% 50%; }
+  to { background-position: 220% 50%; }
+}
+
+.gradient-text {
+  background-image: var(--grad-signature);
+  background-size: 220% 100%;
+  background-position: 0% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: rgb(var(--accent-strong)); /* fallback when clipping unsupported */
+  animation: solaris-sweep 9s linear infinite;
+}
+
+/* Hero panel: solid dark surface + a slow warm sweep behind the content */
+.gradient-hero {
+  position: relative;
+  overflow: hidden;
+  background: rgb(var(--surface-1) / 0.72);
+}
+
+.gradient-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--grad-signature);
+  background-size: 240% 140%;
+  background-position: 0% 50%;
+  opacity: 0.14;
+  animation: solaris-sweep 16s linear infinite;
+  pointer-events: none;
+}
+
+.gradient-hero > * {
+  position: relative;
+}
+
+/* Soft warm halo anchoring primary content; never more than a whisper */
+.ambient-glow {
+  position: relative;
+}
+
+.ambient-glow::after {
+  content: '';
+  position: absolute;
+  inset: -34% -18%;
+  background: radial-gradient(58% 70% at 22% 14%, rgb(var(--accent) / 0.08) 0%, transparent 62%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Busy states: a gold comet sweeping a thin track (indeterminate) */
+.processing-bar {
+  position: relative;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgb(var(--glass-border) / 0.22);
+}
+
+.processing-bar::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inline-size: 38%;
+  border-radius: 3px;
+  background-image: var(--grad-signature);
+  background-size: 100% 100%;
+  animation: solaris-comet 1.6s var(--ease-glass) infinite;
+}
+
+@keyframes solaris-comet {
+  from { inset-inline-start: -40%; }
+  to { inset-inline-start: 104%; }
+}
+
+/* Primary gradient action — the one loud element on a quiet surface */
+.gradient-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border: 1px solid rgb(var(--accent) / 0.55);
+  border-radius: var(--radius-control);
+  font-weight: 600;
+  font-size: 0.86rem;
+  padding: 0.46rem 0.95rem;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  color: rgb(var(--accent-ink));
+  background-image: var(--grad-signature);
+  background-size: 240% 100%;
+  background-position: 0% 50%;
+  animation: solaris-sweep 9s linear infinite;
+  transition: filter var(--dur-fast) var(--ease-glass), transform var(--dur-fast) var(--ease-glass);
+}
+
+.gradient-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+  box-shadow: 0 4px 20px rgb(var(--accent) / 0.3);
+}
+
+.gradient-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.gradient-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+[data-motion='reduced'] .solaris-gradient,
+[data-motion='reduced'] .gradient-text,
+[data-motion='reduced'] .gradient-btn,
+[data-motion='reduced'] .gradient-hero::before,
+[data-motion='reduced'] .processing-bar::after {
+  animation: none;
+}
+
+/* ==========================================================================
+   Mobile shell — bottom navigation + safe areas (Android / PWA phones)
+   ========================================================================== */
+
+.mobile-dock {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 40;
+  display: none;
+  justify-content: space-around;
+  align-items: stretch;
+  padding: 0.3rem 0.5rem calc(0.3rem + env(safe-area-inset-bottom, 0px));
+  background: rgb(var(--surface-0) / 0.92);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+  border-top: 1px solid rgb(var(--glass-border) / var(--glass-border-alpha));
+}
+
+.mobile-dock-item {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.16rem;
+  padding: 0.38rem 0.2rem;
+  border: none;
+  background: none;
+  border-radius: var(--radius-control);
+  color: rgb(var(--text-muted));
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-glass), background var(--dur-fast) var(--ease-glass);
+}
+
+.mobile-dock-item[data-active='true'] {
+  color: rgb(var(--accent-strong));
+  background: rgb(var(--accent) / 0.1);
+}
+
+/* Secondary navigation sheet for advanced workspaces */
+.mobile-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgb(var(--bg-deep) / 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: palette-in 120ms var(--ease-glass);
+}
+
+.mobile-sheet {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 95;
+  background: rgb(var(--surface-2) / 0.98);
+  border-top: 1px solid rgb(var(--glass-border) / var(--glass-border-strong-alpha));
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  padding: 1rem 1rem calc(1.1rem + env(safe-area-inset-bottom, 0px));
+  animation: mobile-sheet-in 200ms var(--ease-glass);
+}
+
+@keyframes mobile-sheet-in {
+  from {
+    transform: translateY(18px);
+    opacity: 0;
+  }
+}
+
+.mobile-sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.72rem 0.8rem;
+  border: none;
+  border-radius: var(--radius-control);
+  background: none;
+  color: rgb(var(--text-secondary));
+  font-size: 0.9rem;
+  cursor: pointer;
+  text-align: start;
+}
+
+.mobile-sheet-row:hover,
+.mobile-sheet-row[data-active='true'] {
+  background: rgb(var(--accent) / 0.12);
+  color: rgb(var(--text-primary));
+}
+
+/* Narrow viewports: rail hides, dock becomes the bottom navigation */
+@media (max-width: 900px) {
+  .instrument-rail {
+    display: none;
+  }
+
+  .mobile-dock {
+    display: flex;
+  }
+
+  .command-dock {
+    display: none;
+  }
+
+  .workspace-plate {
+    padding: 1.1rem 0.9rem calc(2.8rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .toast-viewport {
+    bottom: calc(4.8rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ==========================================================================
+   Snow physics layers — two depth planes, never interactive.
+   Back: ambient flakes behind all content. Front: crystals near the
+   accumulation surfaces (dock / bottom nav), still under dialogs (z≥90).
+   ========================================================================== */
+
+.snow-layer-back,
+.snow-layer-front {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.snow-layer-back {
+  z-index: 0;
+}
+
+.snow-layer-front {
+  z-index: 41;
+}
+
+.snow-layer-back[data-disabled='true'],
+.snow-layer-front[data-disabled='true'] {
+  display: none;
 }

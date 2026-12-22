@@ -8,7 +8,7 @@ import React, { useState } from 'react';
 import { versionInfo } from '../../pwa/version';
 import { CheckCircle2, Circle, Download, Globe2, Snowflake, MoonStar, Sun } from 'lucide-react';
 import { useI18n, localeNames, type Locale } from '../../i18n';
-import { useTheme, type AmbientMotion, type Theme } from '../../context/ThemeContext';
+import { useTheme, type AmbientMotion, type SnowfallLevel, type Theme } from '../../context/ThemeContext';
 import { useRuntime } from '../../runtime/context';
 import { useToast } from '../../state/toasts';
 import { GlassButton, Instrument, PageHeader } from '../../design/primitives';
@@ -21,7 +21,7 @@ const THEMES: Array<{ id: Theme; icon: React.ReactNode; labelKey: 'settings.them
 
 export function SettingsPage() {
   const { t, locale, setLocale } = useI18n();
-  const { theme, setTheme, motion, setMotion } = useTheme();
+  const { theme, setTheme, motion, setMotion, snowfall, setSnowfall } = useTheme();
   const { provider, capabilities } = useRuntime();
   const { toast } = useToast();
   const [updateState, setUpdateState] = useState<
@@ -37,11 +37,18 @@ export function SettingsPage() {
   const checkUpdate = async () => {
     if (!provider) return;
     setUpdateState({ state: 'checking' });
-    const result = await provider.checkApplicationUpdate();
-    if (result.available && result.version) {
-      setUpdateState({ state: 'available', version: result.version, notes: result.notes });
-    } else {
-      setUpdateState({ state: 'upToDate' });
+    try {
+      const result = await provider.checkApplicationUpdate();
+      if (result.available && result.version) {
+        setUpdateState({ state: 'available', version: result.version, notes: result.notes });
+      } else {
+        setUpdateState({ state: 'upToDate' });
+      }
+    } catch (error) {
+      // A failed update check is a recoverable condition, never an
+      // unhandled rejection — surface it and return to the idle state.
+      setUpdateState({ state: 'idle' });
+      toast({ title: t('toast.updateFailed'), body: String(error), variant: 'error' });
     }
   };
 
@@ -114,6 +121,32 @@ export function SettingsPage() {
               ))}
             </div>
             <p className="text-xs text-polar-muted mt-2">{t('settings.motionHint')}</p>
+          </div>
+
+          <div className="mt-4">
+            <div className="eyebrow mb-2">{t('settings.snowfall')}</div>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { id: 'off', labelKey: 'settings.snowfallOff' },
+                  { id: 'low', labelKey: 'settings.snowfallLow' },
+                  { id: 'medium', labelKey: 'settings.snowfallMedium' },
+                  { id: 'high', labelKey: 'settings.snowfallHigh' },
+                ] as Array<{
+                  id: SnowfallLevel;
+                  labelKey: 'settings.snowfallOff' | 'settings.snowfallLow' | 'settings.snowfallMedium' | 'settings.snowfallHigh';
+                }>
+              ).map((option) => (
+                <GlassButton
+                  key={option.id}
+                  variant={snowfall === option.id ? 'primary' : 'secondary'}
+                  onClick={() => setSnowfall(option.id)}
+                >
+                  {t(option.labelKey)}
+                </GlassButton>
+              ))}
+            </div>
+            <p className="text-xs text-polar-muted mt-2">{t('settings.snowfallHint')}</p>
           </div>
 
           <div className="mt-4">

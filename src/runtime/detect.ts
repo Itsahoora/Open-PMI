@@ -53,8 +53,21 @@ export function engineCompanionUrl(): string | null {
   return null;
 }
 
+/** Android detection — the desktop provider links against native ORT
+ *  dylibs and a Python bridge that do not exist on Android; inside the
+ *  Tauri WebView the supported runtime is the browser provider
+ *  (ONNX Runtime Web WASM, worker training, IndexedDB). */
+function isAndroidHost(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /android/i.test(navigator.userAgent);
+}
+
 export async function createProvider(): Promise<RuntimeProvider> {
   if (isTauriEnvironment()) {
+    if (isAndroidHost()) {
+      const { BrowserRuntimeProvider } = await import('./browser');
+      return new BrowserRuntimeProvider();
+    }
     const { DesktopRuntimeProvider } = await import('./desktop');
     return new DesktopRuntimeProvider();
   }

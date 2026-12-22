@@ -13,6 +13,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Play, FlaskConical, ShieldAlert } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { useRuntime } from '../../runtime/context';
+import { recordPrediction } from '../../state/predictions';
+import { ProcessingBar } from '../../design/gradient';
 import { useToast } from '../../state/toasts';
 import {
   GlassButton,
@@ -122,6 +124,24 @@ export function ModelStudioPage() {
     try {
       const output = await provider.runInference(manifest.id, payload);
       setResult(output);
+      // Persist a real history entry — the Observatory reads these.
+      const inputs: Record<string, number | string> = {};
+      for (const [key, value] of Object.entries(payload)) {
+        if (typeof value === 'number' || typeof value === 'string') inputs[key] = value;
+      }
+      const confidence =
+        output.prediction.confidence != null
+          ? Number(output.prediction.confidence)
+          : output.prediction.positive_probability != null
+            ? Number(output.prediction.positive_probability)
+            : undefined;
+      recordPrediction({
+        modelId: manifest.id,
+        modelName: manifest.name,
+        inputs,
+        label: String(output.prediction.predicted_label ?? output.prediction.predicted_class ?? '—'),
+        confidence: confidence != null && Number.isFinite(confidence) ? confidence : undefined,
+      });
     } catch (error) {
       toast({ title: t('toast.inferenceFailed'), body: String(error), variant: 'error' });
     } finally {
@@ -218,6 +238,7 @@ export function ModelStudioPage() {
               <Play size={14} />
               {running ? t('studio.running') : t('studio.run')}
             </GlassButton>
+            {running && <ProcessingBar label={t('studio.running')} className="mt-3" />}
           </div>
 
           {result && (

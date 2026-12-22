@@ -439,7 +439,7 @@ function ImportDialog({
             <section className="border-t border-polar-border/20 pt-4 flex items-center justify-between gap-3">
               <span className="text-xs text-polar-muted">3 · {t('import.step.install')}</span>
               <GlassButton variant="primary" disabled={installing} onClick={() => void install()}>
-                {installing ? t('common.loading') : t('installNow')}
+                {installing ? t('common.loading') : t('catalog.installNow')}
               </GlassButton>
             </section>
           )}
