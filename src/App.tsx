@@ -14,7 +14,7 @@ import { I18nProvider } from './i18n';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './state/toasts';
 import { RuntimeScope } from './runtime/context';
-import { Snowfall } from './components/ambient/Snowfall';
+import { Snowfall } from './snow/Snowfall';
 import { AppShell } from './components/shell/AppShell';
 import { SiteLayout, SiteHome } from './pages/site/SiteLayout';
 import { SiteDownload, SiteDocs, SitePrivacy } from './pages/site/SitePages';

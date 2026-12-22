@@ -1525,3 +1525,8 @@ body {
 .snow-layer-front {
   z-index: 41;
 }
+
+.snow-layer-back[data-disabled='true'],
+.snow-layer-front[data-disabled='true'] {
+  display: none;
+}
