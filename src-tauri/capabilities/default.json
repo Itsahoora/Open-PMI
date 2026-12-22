@@ -1,7 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Minimal permissions required by the Polar Observatory window",
+  "description": "Desktop window permissions for Open-PMI Solaris Noir (includes the desktop-only updater)",
+  "platforms": ["macOS", "windows", "linux"],
   "windows": ["main"],
   "permissions": [
     "core:default",
