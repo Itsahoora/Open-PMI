@@ -1,9 +1,10 @@
-# <img src="public/icons/pwa-maskable-512.png" width="92" align="left" /> Open-PMI
+# <img src="public/icons/pwa-maskable-512.png" width="92" align="left" /> Open-PMI — Solaris Noir
 
-### A colorful, local-first machine learning observatory
+### An obsidian-and-gold, local-first machine learning observatory (v3.0.0)
 
-**Polar Observatory** brings datasets, ONNX models, real training, experiments,
-3D exploration, diagnostics, and bilingual controls into one desktop and web workspace.
+**Solaris Noir** brings datasets, ONNX models, real training, experiments,
+3D exploration, diagnostics, a real snowfall physics engine, bilingual controls,
+and a mobile Android app — one workspace, everywhere your research runs.
 
 [![MIT License](https://img.shields.io/badge/license-MIT-22c55e.svg?style=for-the-badge)](LICENSE)
 [![Tauri 2](https://img.shields.io/badge/Tauri-2-ff7a1a.svg?style=for-the-badge&logo=tauri&logoColor=white)](https://tauri.app/)
@@ -311,6 +312,8 @@ See [`docs/PLATFORMS.md`](docs/PLATFORMS.md) for the honest verification matrix.
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System layers and request flows |
 | [`docs/MODEL_MANIFEST.md`](docs/MODEL_MANIFEST.md) | ONNX manifest contract |
 | [`docs/PLATFORMS.md`](docs/PLATFORMS.md) | Platform compatibility |
+| [`docs/DESIGN.md`](docs/DESIGN.md) | Solaris Noir design system |
+| [`docs/ANDROID.md`](docs/ANDROID.md) | Android app architecture, build and status |
 | [`docs/VERIFICATION.md`](docs/VERIFICATION.md) | Executed checks and known blockers |
 | [`docs/UPDATES.md`](docs/UPDATES.md) | Desktop and PWA update design |
 | [`data/README.md`](data/README.md) | Bundled dataset provenance |

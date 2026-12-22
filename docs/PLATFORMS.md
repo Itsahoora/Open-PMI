@@ -10,6 +10,7 @@ the artifact; it is not a claim of tested-on-hardware installation.
 | macOS ARM64 (Apple silicon) | `libonnxruntime.dylib` via `tools/fetch_ort.py` | Python pipeline | ✔ | `.dmg` | **Buildable, unverified** |
 | macOS x64 | same (pinned to ONNX Runtime **1.23.2** — 1.31.0 publishes no Intel macOS archive) | Python pipeline | ✔ | `.dmg` | C-API pairing verified on Linux x64; app launch still needs a physical Intel Mac |
 | Any modern browser (PWA) | ONNX Runtime Web — WASM always; WebGPU only after a real adapter probe | In-browser logistic-regression worker | ✔ | installable | **Verified in this environment** (Chromium headless) |
+| Android (aarch64, minSdk 24) | ONNX Runtime Web (WASM) inside the Tauri WebView — the native desktop provider is never used | In-browser worker (native Python is desktop-only, reported honestly) | ✔ | debug APK via `npx tauri android build` | **Buildable**; source structure proven by the delivered 2.0.0 reference APK — see [ANDROID.md](ANDROID.md) for the full status |
 
 ## Native runtime versions (desktop)
 
