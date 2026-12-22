@@ -1,17 +1,21 @@
-/** Polar Observatory theme context — three complete themes:
+/** Solaris Noir theme context — three complete themes:
  *  `polar` (seasonal default), `observatory` (permanent dark),
- *  `daylight` (permanent light). Also owns the ambient-motion setting
- *  (snow + aurora animation) which respects `prefers-reduced-motion`
- *  and can be disabled explicitly. */
+ *  `daylight` (permanent light). Also owns ambient settings: the
+ *  motion preference (respecting `prefers-reduced-motion`) and the
+ *  snowfall intensity level consumed by the snow physics engine. */
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 export type Theme = 'polar' | 'observatory' | 'daylight';
 export type AmbientMotion = 'full' | 'reduced';
+/** User-facing snowfall intensity; the engine multiplies this by a
+ *  per-route factor and its own adaptive budget. */
+export type SnowfallLevel = 'off' | 'low' | 'medium' | 'high';
 
 const STORAGE_KEY = 'open-pmi-theme';
 const LEGACY_KEYS = ['open-pmi-old-theme', 'mini-ai-lab-theme'];
 const MOTION_KEY = 'open-pmi-motion';
+const SNOWFALL_KEY = 'open-pmi-snowfall';
 const SEASONAL_DEFAULT: Theme = 'polar';
 
 function readStoredTheme(): Theme {
@@ -38,6 +42,13 @@ function readStoredMotion(): AmbientMotion {
   return stored === 'reduced' ? 'reduced' : 'full';
 }
 
+function readStoredSnowfall(): SnowfallLevel {
+  if (typeof window === 'undefined') return 'medium';
+  const stored = window.localStorage.getItem(SNOWFALL_KEY);
+  if (stored === 'off' || stored === 'low' || stored === 'medium' || stored === 'high') return stored;
+  return 'medium';
+}
+
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined') return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -48,6 +59,9 @@ interface ThemeContextValue {
   setTheme: (theme: Theme) => void;
   motion: AmbientMotion;
   setMotion: (motion: AmbientMotion) => void;
+  /** User snowfall intensity preference (persisted, default medium). */
+  snowfall: SnowfallLevel;
+  setSnowfall: (level: SnowfallLevel) => void;
   /** Effective ambient animation level, honoring the OS setting. */
   ambientAnimation: boolean;
 }
@@ -57,6 +71,7 @@ const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(readStoredTheme);
   const [motion, setMotionState] = useState<AmbientMotion>(readStoredMotion);
+  const [snowfall, setSnowfallState] = useState<SnowfallLevel>(readStoredSnowfall);
   const [systemReduced, setSystemReduced] = useState(prefersReducedMotion);
 
   useEffect(() => {
@@ -71,11 +86,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     root.classList.remove('polar-theme', 'observatory-theme', 'daylight-theme', 'retro-theme', 'fluent-theme');
     root.classList.add(`${theme}-theme`);
     root.dataset.motion = systemReduced || motion === 'reduced' ? 'reduced' : 'full';
+    root.dataset.snowfall = snowfall;
     window.localStorage.setItem(STORAGE_KEY, theme);
-  }, [theme, motion, systemReduced]);
+    window.localStorage.setItem(SNOWFALL_KEY, snowfall);
+  }, [theme, motion, snowfall, systemReduced]);
 
   const setTheme = useCallback((next: Theme) => setThemeState(next), []);
   const setMotion = useCallback((next: AmbientMotion) => setMotionState(next), []);
+  const setSnowfall = useCallback((next: SnowfallLevel) => setSnowfallState(next), []);
 
   const value = useMemo<ThemeContextValue>(
     () => ({
@@ -83,9 +101,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setTheme,
       motion,
       setMotion,
+      snowfall,
+      setSnowfall,
       ambientAnimation: !systemReduced && motion === 'full',
     }),
-    [theme, setTheme, motion, setMotion, systemReduced],
+    [theme, setTheme, motion, setMotion, snowfall, setSnowfall, systemReduced],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

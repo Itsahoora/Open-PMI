@@ -53,6 +53,9 @@ export default {
       zIndex: {
         rail: '20',
         dock: '25',
+        snow: '41',
+        mobileDock: '40',
+        mobileSheet: '95',
         overlay: '80',
         palette: '100',
         toast: '120',
