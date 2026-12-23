@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 # Same-repo PRs also see the push event; cancel the superseded run.
@@ -10,9 +10,13 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Validation is identical on main and dev: every branch that can feed a
+# release channel runs the full quality gate (tests, typecheck, build,
+# Rust contracts, Python training pipeline, manifest + inference
+# verification, PWA asset audit).
 jobs:
   frontend:
-    name: Frontend (typecheck · tests · build)
+    name: Frontend (typecheck · tests · build · PWA)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +34,12 @@ jobs:
         run: npm run test
       - name: Build (also mirrors models into public/models)
         run: npm run build
+      - name: PWA asset pipeline verification
+        # Guards the GitHub Pages deployment contract: relative manifest
+        # icon paths, real PNG dimensions, deployment-relative identity
+        # fields, versioned service worker. This is the regression net
+        # for the /Open-PMI/ icon 404s.
+        run: node scripts/verify-pwa.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist
@@ -56,7 +66,7 @@ jobs:
         run: cargo fmt --all --check
 
   shell:
-    name: Tauri shell (cargo check)
+    name: Tauri shell (clippy · build graph)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -64,11 +74,15 @@ jobs:
         with:
           node-version-file: .nvmrc
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - name: Install frontend deps
         run: npm ci
-      - name: Cargo check (Tauri 2 shell)
+      # Clippy compiles the crate (subsumes cargo check) and keeps the
+      # shell warning-clean, including the update-channel module.
+      - name: Clippy (Tauri 2 shell)
         working-directory: src-tauri
-        run: cargo check --locked
+        run: cargo clippy --all-targets -- -D warnings
 
   python:
     name: Training pipeline
