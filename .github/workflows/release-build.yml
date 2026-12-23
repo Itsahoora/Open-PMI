@@ -8,11 +8,24 @@ name: Release build
 #  * web        — trains the baseline models and builds the PWA bundle
 #  * verify     — Rust contracts, manifest + inference verification
 #  * desktop    — native per-architecture installers via tauri-action
+#  * android    — the installable APK (aarch64 / arm64-v8a), validated
+#                 and uploaded as a workflow artifact. Runs in parallel
+#                 with desktop so desktop jobs never wait on Android
+#                 setup, and produces the same APK on both channels.
 #  * publish    — the gate: a release only goes public when EVERY
 #                 expected platform artifact exists AND its CPU
-#                 architecture was verified. A failed macOS job can be
+#                 architecture was verified — desktop installers AND the
+#                 Android APK. A failed macOS or Android job can be
 #                 re-run safely: the release stays a draft (incomplete
 #                 artifact set = never published) until the gate passes.
+#
+# Permissions contract: the jobs that only build and verify run with
+# `contents: read`; the desktop job (tauri-action creates the draft
+# release and uploads assets) and the publish job need `contents:
+# write`. GitHub never lets a reusable workflow elevate permissions
+# beyond what its caller grants, so the channel orchestrators declare
+# `contents: write` at their workflow level and `secrets: inherit` on
+# the call — the built-in GITHUB_TOKEN is sufficient for everything.
 #
 # Never called directly; see the channel orchestrators.
 
@@ -47,6 +60,9 @@ jobs:
   web:
     name: Web application (PWA)
     runs-on: ubuntu-latest
+    # Builds and uploads a workflow artifact; never writes to the repo.
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -71,6 +87,9 @@ jobs:
   verify:
     name: Verify (Rust contracts · manifests · inference)
     runs-on: ubuntu-latest
+    # Read-only verification: tests, clippy, manifest + inference checks.
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -200,23 +219,226 @@ jobs:
           includeUpdaterJson: ${{ inputs.include_updater_json }}
           args: ${{ matrix.args }}
 
+  android:
+    name: Android APK (${{ inputs.channel }})
+    needs: [web, verify]
+    # Runs in parallel with the desktop matrix: desktop jobs never wait
+    # on Android setup, and an Android failure blocks ONLY the publish
+    # gate (the policy: a published release always contains an APK) —
+    # never the ordinary CI checks in ci.yml.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      # Builds and uploads a workflow artifact; publication happens in
+      # the publish job.
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # JDK 17 is the documented floor (docs/ANDROID.md) and the
+          # minimum for the generated Gradle 9.6.1 / AGP 9.3.1 project.
+          java-version: '17'
+          cache: gradle
+      - name: Android SDK and NDK
+        run: |
+          set -euo pipefail
+          # The generated project (tauri-cli 2.12.6, pinned by
+          # package-lock.json) compiles with Gradle 9.6.1 / AGP 9.3.1
+          # against compileSdk 37. API 37 uses the SDK's minor-version
+          # package scheme, so the platform package is literally
+          # `platforms;android-37.0` (plain `android-37` does not exist
+          # in the repository — AGP 9.3.1 resolves the integer
+          # compileSdk 37 to the .0 platform; verified against the
+          # generated project locally). AGP auto-installs anything
+          # still missing because licenses are pre-accepted on hosted
+          # runners.
+          SDKMANAGER="$(command -v sdkmanager || echo "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager")"
+          "${SDKMANAGER}" --install "platform-tools" "platforms;android-37.0"
+          # The Tauri CLI (cargo-mobile2) requires NDK_HOME. GitHub's
+          # ubuntu-latest image ships the NDK and exports
+          # ANDROID_NDK_LATEST_HOME — the same setup Tauri's own CI
+          # uses. A self-hosted substitute must provide an NDK and set
+          # ANDROID_NDK_LATEST_HOME (or NDK_HOME) the same way.
+          test -n "${ANDROID_NDK_LATEST_HOME}"
+          test -d "${ANDROID_NDK_LATEST_HOME}"
+          echo "NDK_HOME=${ANDROID_NDK_LATEST_HOME}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME}" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - run: npm ci
+      - name: Train baseline models (bundled as APK resources)
+        # Same contract as the desktop matrix: the resources map in
+        # tauri.conf.json bundles public/models, so they must be real.
+        run: |
+          pip install -r python/requirements.txt
+          npm run train:all
+      - name: Channel facts
+        id: channel
+        run: |
+          if [ "${{ inputs.channel }}" = "development" ]; then
+            echo "suffix=dev" >> "$GITHUB_OUTPUT"
+          else
+            echo "suffix=stable" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Decide the APK build variant
+        # No signing is configured in this repository (no keystore is
+        # committed — secrets never belong in git). When the repository
+        # configures the four ANDROID_KEYSTORE_* secrets the pipeline
+        # builds and signs a release APK; otherwise it produces the
+        # documented debug APK (installable, debug-signed by gradle's
+        # generated keystore, explicitly NOT production-signed — see
+        # docs/ANDROID.md). Partial configuration is an error: a stable
+        # release must never silently downgrade to a debug APK.
+        id: variant
+        env:
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          HAS_KS_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+          HAS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
+          HAS_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+        run: |
+          set -euo pipefail
+          if [ "${HAS_KEYSTORE}" = "true" ] && [ "${HAS_KS_PASSWORD}" = "true" ] && \
+             [ "${HAS_KEY_ALIAS}" = "true" ] && [ "${HAS_KEY_PASSWORD}" = "true" ]; then
+            echo "variant=release" >> "$GITHUB_OUTPUT"
+            echo "Android release APK: signed with the repository keystore"
+          elif [ "${HAS_KEYSTORE}" = "false" ] && [ "${HAS_KS_PASSWORD}" = "false" ] && \
+               [ "${HAS_KEY_ALIAS}" = "false" ] && [ "${HAS_KEY_PASSWORD}" = "false" ]; then
+            echo "variant=debug" >> "$GITHUB_OUTPUT"
+            echo "::warning::No Android signing secrets configured — publishing the documented debug APK (debug-signed, not production-signed; see docs/ANDROID.md)"
+          else
+            echo "::error::Android signing is partially configured. Set ALL of ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD — or remove them all to publish the documented debug APK."
+            exit 1
+          fi
+      - name: Generate the Android Gradle project
+        # src-tauri/gen/ is machine-local (gitignored); the project is
+        # regenerated from the pinned tauri-cli on every run, which keeps
+        # builds reproducible and drift-free. --ci keeps it non-interactive
+        # (the runner also sets CI=true).
+        run: npx tauri android init --ci
+      - name: Build the APK (aarch64 / arm64-v8a)
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.variant.outputs.variant }}" = "release" ]; then
+            npx tauri android build --apk --ci --target aarch64
+          else
+            npx tauri android build --apk --ci --target aarch64 --debug
+          fi
+      - name: Finalize the APK (align, sign, rename)
+        env:
+          VARIANT: ${{ steps.variant.outputs.variant }}
+          SUFFIX: ${{ steps.channel.outputs.suffix }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APK_DIR="src-tauri/gen/android/app/build/outputs/apk"
+          # Without --split-per-abi the tauri CLI builds the *universal*
+          # flavor filtered to the requested ABI list (gradle
+          # -PabiList=arm64-v8a), so the APK lands at
+          # apk/universal/<variant>/app-universal-<variant>.apk (release:
+          # ...-unsigned). The ABI is verified from the APK's own
+          # native-code via aapt below — never trusted from a filename.
+          APK="$(find "${APK_DIR}" -name '*.apk' -path "*${VARIANT}*" -not -name '*unaligned*' | sort | head -n 1)"
+          if [ -z "${APK}" ]; then
+            echo "::error::no ${VARIANT} APK was produced under ${APK_DIR}"
+            find "${APK_DIR}" -type f 2>/dev/null || true
+            exit 1
+          fi
+          echo "Built: ${APK}"
+
+          OUT="Open-PMI-android-${SUFFIX}.apk"
+          BT="$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          if [ "${VARIANT}" = "release" ]; then
+            # The generated Gradle project has no release signing
+            # config, so tauri produces an *-unsigned.apk. zipalign
+            # first (Android contract: align, then sign), then sign
+            # with the repository's real keystore. Credentials stay in
+            # env vars (never on the command line, never in git).
+            echo "${KEYSTORE}" | base64 -d > signing.keystore
+            "${BT}/zipalign" -f -p 4 "${APK}" aligned.apk
+            "${BT}/apksigner" sign \
+              --ks signing.keystore \
+              --ks-key-alias "${KEY_ALIAS}" \
+              --ks-pass env:KEYSTORE_PASSWORD \
+              --key-pass env:KEY_PASSWORD \
+              --out "${OUT}" aligned.apk
+            rm -f aligned.apk signing.keystore
+            "${BT}/apksigner" verify --print-certs "${OUT}"
+          else
+            # Debug builds are signed by gradle with the runner's
+            # generated debug keystore: installable, debuggable, and
+            # explicitly not production-signed (documented limitation).
+            cp "${APK}" "${OUT}"
+          fi
+          echo "Final artifact: ${OUT} ($(du -h "${OUT}" | cut -f1))"
+      - name: Validate the APK (archive · package · version · ABI · signature)
+        env:
+          VARIANT: ${{ steps.variant.outputs.variant }}
+          SUFFIX: ${{ steps.channel.outputs.suffix }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          BT="$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          python3 scripts/verify-apk.py validate \
+            --apk "Open-PMI-android-${SUFFIX}.apk" \
+            --package "com.minilab.mini" \
+            --version "${VERSION}" \
+            --abi arm64-v8a \
+            --channel "${{ inputs.channel }}" \
+            --variant "${VARIANT}" \
+            --aapt "${BT}/aapt" \
+            --apksigner "${BT}/apksigner" \
+            --metadata-out apk-metadata.json
+      - name: Upload the APK and its verified metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-${{ steps.channel.outputs.suffix }}
+          path: |
+            Open-PMI-android-*.apk
+            apk-metadata.json
+          retention-days: ${{ inputs.channel == 'development' && 14 || 90 }}
+          if-no-files-found: error
+
   publish:
     name: Publish complete release
-    needs: [web, desktop]
+    needs: [web, desktop, android]
     # The architecture gate needs macOS tools (hdiutil + lipo), so it
     # runs on the native Apple-silicon runner — it verifies BOTH macOS
-    # architectures plus the Windows/Linux artifact set.
+    # architectures, gates the Android APK into the release, then flips
+    # the draft public.
     runs-on: macos-26
     timeout-minutes: 30
     permissions:
       contents: write
     steps:
+      # The publication-side APK gate is the repository's verify-apk.py
+      # (Python 3 stdlib only — present on every macOS runner).
+      - uses: actions/checkout@v4
+      - name: Download the validated Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk-${{ inputs.channel == 'development' && 'dev' || 'stable' }}
+          path: android
       - name: Verify the complete artifact set and architectures, then publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           PRERELEASE: ${{ inputs.prerelease }}
           MAKE_LATEST: ${{ inputs.make_latest }}
+          CHANNEL: ${{ inputs.channel }}
+          APK_NAME: Open-PMI-android-${{ inputs.channel == 'development' && 'dev' || 'stable' }}.apk
         run: |
           set -euo pipefail
 
@@ -234,6 +456,22 @@ jobs:
 
           echo "Release ${RELEASE_TAG}: id=${RELEASE_ID}"
 
+          # ---- Android APK gate --------------------------------------
+          # Re-verify the exact bytes before anything is attached:
+          # archive integrity, channel, package id, versionName against
+          # the release tag, and the SHA-256 recorded at build time. An
+          # APK can never be attached to the other channel's release.
+          APK_PATH="android/${APK_NAME}"
+          if [ ! -f "${APK_PATH}" ]; then
+            echo "::error::Android artifact ${APK_PATH} is missing — the android job must provide it"
+            exit 1
+          fi
+          python3 scripts/verify-apk.py gate \
+            --apk "${APK_PATH}" \
+            --metadata "android/apk-metadata.json" \
+            --channel "${CHANNEL}" \
+            --tag "${RELEASE_TAG}"
+
           # Draft releases are not addressable by tag through `gh release
           # download`; pull the asset list and bytes through the API.
           ASSET_DIR=./release-assets
@@ -246,15 +484,42 @@ jobs:
               echo "  fetched ${asset_name}"
             done
 
+          # ---- attach the APK -----------------------------------------
+          # Idempotent: a previous partially completed publish run may
+          # already have attached the APK — replace exactly this one
+          # asset. Desktop assets are never deleted or overwritten.
+          EXISTING_ID="$(
+            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" --paginate \
+              --jq '.[] | "\(.id)\t\(.name)"' |
+              while IFS=$'\t' read -r asset_id asset_name; do
+                if [ "${asset_name}" = "${APK_NAME}" ]; then echo "${asset_id}"; fi
+              done | head -n 1
+          )"
+          if [ -n "${EXISTING_ID}" ] && [[ "${EXISTING_ID}" =~ ^[0-9]+$ ]]; then
+            echo "Replacing ${APK_NAME} (asset id ${EXISTING_ID}) from an earlier partial run"
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${EXISTING_ID}"
+          fi
+          curl -sfL -X POST \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/vnd.android.package-archive" \
+            --data-binary "@${APK_PATH}" \
+            "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${APK_NAME}"
+          echo "Attached ${APK_NAME} to ${RELEASE_TAG}"
+          cp "${APK_PATH}" "${ASSET_DIR}/"
+
           # ---- completeness gate -------------------------------------
-          # Every platform job must have attached its installer(s).
-          # A re-run of a failed macOS job completes the set; the gate
+          # Every platform job must have attached its installer(s), and
+          # the APK gate above must have attached the Android artifact:
+          # 2x .dmg (macOS arm64 + Intel), .msi/.exe (Windows),
+          # .AppImage/.deb (Linux), 1x .apk (Android) = 7. A re-run of a
+          # failed macOS or Android job completes the set; the gate
           # refuses to publish anything partial.
-          EXPECTED=6
-          COUNT=$(find "${ASSET_DIR}" -type f \( -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.msi' -o -name '*-setup.exe' -o -name '*.exe' \) | wc -l | tr -d ' ')
-          echo "Installers attached: ${COUNT} (expected >= ${EXPECTED})"
+          EXPECTED=7
+          COUNT=$(find "${ASSET_DIR}" -type f \( -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.msi' -o -name '*-setup.exe' -o -name '*.exe' -o -name '*.apk' \) | wc -l | tr -d ' ')
+          echo "Release artifacts attached: ${COUNT} (expected >= ${EXPECTED})"
           if [ "${COUNT}" -lt "${EXPECTED}" ]; then
-            echo "::error::Incomplete artifact set (${COUNT}/${EXPECTED}). The release stays a draft — re-run the failed desktop job, the gate re-runs with it."
+            echo "::error::Incomplete artifact set (${COUNT}/${EXPECTED}). The release stays a draft — re-run the failed desktop or android job, the gate re-runs with it."
             exit 1
           fi
 
