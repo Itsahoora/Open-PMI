@@ -34,23 +34,58 @@ channel orchestrators are thin:
   Tags: `vX.Y.Z-dev.N`. Published as a GitHub **prerelease**,
   `make_latest=false`.
 
+Both channels build the full artifact set — desktop installers **and**
+the Android APK (`Open-PMI-android-stable.apk` /
+`Open-PMI-android-dev.apk`, see [ANDROID.md](ANDROID.md#ci-release-builds-automated)).
 The channels can never collide: disjoint tag namespaces, and a dev
 release is a prerelease that never becomes `/releases/latest`. Both
 orphan nothing — a `concurrency` group per channel keeps duplicate runs
 from racing, and the publication gate (below) keeps a partially built
 release permanently in draft until it is complete.
 
+### Workflow permissions
+
+The pipeline is a *reusable* workflow, and GitHub's rule is absolute: a
+reusable workflow's jobs can never be granted more than their caller
+declares — "permissions can only be maintained or reduced, not elevated,
+throughout the chain". The original pipeline shipped without `permissions`
+in the orchestrators, so the call site granted only the repository default
+(`contents: read`) while the pipeline's `desktop` and `publish` jobs
+request `contents: write` — GitHub rejected the workflow files as invalid
+("The nested job 'publish' is requesting 'contents: write', but is only
+allowed 'contents: read'"). The contract is now:
+
+* `release.yml` / `release-dev.yml` (the only callers) declare workflow-level
+  `permissions: contents: write` and pass `secrets: inherit`; their `tag`
+  jobs (string computation only) downgrade themselves to `contents: read`.
+* Inside the reusable pipeline, the build/verify jobs (`web`, `verify`,
+  `android`) run on `contents: read`; only `desktop` (tauri-action creates
+  the draft release and uploads installers) and `publish` need
+  `contents: write`.
+* Ordinary CI (`ci.yml`) is pinned to `contents: read`; `pages.yml` keeps
+  its Pages-specific `pages`/`id-token` grants.
+* No personal access token is used anywhere — the built-in `GITHUB_TOKEN`
+  suffices. `scripts/verify-workflows.py` enforces this contract offline
+  in CI on every push, so a future workflow edit that breaks the
+  inheritance chain fails a check before it can break a release.
+
 ### Publication gate (all channels)
 
 A release only goes public when the `publish` job confirms:
 
 1. **Completeness** — every platform job attached its installers
-   (Windows, Linux, macOS ARM64, macOS Intel). An incomplete set keeps
+   (Windows, Linux, macOS ARM64, macOS Intel) **and** the Android APK was
+gated in and attached (7 artifacts). An incomplete set keeps
    the release a draft and fails the gate with a clear error.
 2. **Architecture** — the macOS `.dmg` artifacts are mounted and the
    bundled binary is inspected with `lipo -archs`: the ARM64 build must
    contain `arm64`, the Intel build `x86_64`. A wrong-architecture
    artifact can never reach the public release.
+3. **APK identity** — `scripts/verify-apk.py gate` re-verifies the APK's
+   archive integrity and cross-checks its build-time metadata sidecar:
+   SHA-256 (exact bytes), channel, package id and `versionName` against
+   the release tag. An APK can never be attached to the other channel's
+   release.
 
 This is also the retry story for macOS runner failures: hosted
 Apple-silicon capacity is occasionally exhausted (jobs fail with
@@ -61,6 +96,10 @@ recovery cheap and safe instead:
 * re-run **only** the failed `desktop (macos-*)` job — the draft release
   keeps its other artifacts, the re-run attaches the missing ones, and
   the publish gate re-runs automatically;
+* the same applies to the Android job: it gates the release, never the
+  ordinary CI checks in `ci.yml`, and its APK upload to the draft is
+  idempotent (a re-run replaces exactly its own asset; desktop assets
+  are never touched);
 * the release was never public while incomplete, so there is nothing to
   roll back;
 * bounded retries (three attempts) exist only for the transient
