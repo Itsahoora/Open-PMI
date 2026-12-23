@@ -1,33 +1,33 @@
 {
-  "name": "Open-PMI — Polar Observatory",
+  "name": "Open-PMI — Solaris Noir",
   "short_name": "Open-PMI",
   "description": "A local-first personal machine-learning research environment",
-  "id": "/",
-  "start_url": "/app",
-  "scope": "/",
+  "id": "./",
+  "start_url": "./#/app",
+  "scope": "./",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#04091e",
-  "theme_color": "#07121e",
+  "background_color": "#050505",
+  "theme_color": "#050505",
   "categories": ["science", "productivity", "education"],
   "lang": "en",
   "dir": "auto",
   "icons": [
     {
-      "src": "/icons/pwa-192.png",
+      "src": "icons/pwa-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/pwa-512.png",
+      "src": "icons/pwa-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/pwa-maskable-512.png",
+      "src": "icons/pwa-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -36,12 +36,12 @@
   "shortcuts": [
     {
       "name": "Model catalog",
-      "url": "/app/catalog",
+      "url": "./#/app/catalog",
       "description": "Browse registered models"
     },
     {
       "name": "Training lab",
-      "url": "/app/training",
+      "url": "./#/app/training",
       "description": "Run training jobs"
     }
   ]

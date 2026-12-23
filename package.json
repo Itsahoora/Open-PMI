@@ -25,7 +25,8 @@
     "icons": "python python/tools/generate_icons.py",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:ui": "vitest --ui"
+    "test:ui": "vitest --ui",
+    "verify:pwa": "node scripts/verify-pwa.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -34,7 +35,6 @@
     "@types/recharts": "^1.8.29",
     "@types/three": "^0.171.0",
     "clsx": "^2.1.0",
-    "framer-motion": "^14.14.0",
     "lucide-react": "^0.344.0",
     "onnxruntime-web": "^1.20.1",
     "react": "^18.2.0",
