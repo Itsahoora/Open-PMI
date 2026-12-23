@@ -171,3 +171,22 @@ jobs:
           test -f dist/build-info.json
           grep -q "open-pmi-shell-" dist/sw.js
           echo "PWA shell artifacts verified"
+
+  workflows:
+    name: Workflow contract (permissions · reusable calls)
+    # Offline re-check of the rule GitHub enforces at parse time: a
+    # reusable workflow's jobs can never elevate permissions beyond
+    # what the caller grants. This is the regression net for the
+    # "nested job 'publish' is requesting 'contents: write', but is
+    # only allowed 'contents: read'" invalid-workflow failure that
+    # broke the release pipeline, plus the release APK-gate invariants.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify workflow permissions and pipeline invariants
+        run: |
+          pip install pyyaml
+          python3 scripts/verify-workflows.py .
