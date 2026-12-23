@@ -40,6 +40,11 @@ export interface UpdateCheckResult {
   error?: string;
 }
 
+/** Desktop release channel for the in-app updater. `stable` tracks the
+ * latest non-prerelease (main), `development` the latest `-dev.N`
+ * prerelease (dev). Web/PWA builds ignore the channel entirely. */
+export type UpdateChannel = 'stable' | 'development';
+
 export interface RuntimeProvider {
   readonly id: RuntimeCapabilities['runtime'];
   capabilities(): Promise<RuntimeCapabilities>;
@@ -58,8 +63,8 @@ export interface RuntimeProvider {
   diagnostics(): Promise<DiagnosticsReport | null>;
   /** Training progress/log subscription; returns an unsubscribe. */
   onTrainingEvent(listener: (event: TrainingEvent) => void): () => void;
-  checkApplicationUpdate(): Promise<UpdateCheckResult>;
-  installApplicationUpdate(onProgress?: (fraction: number) => void): Promise<boolean>;
+  checkApplicationUpdate(channel?: UpdateChannel): Promise<UpdateCheckResult>;
+  installApplicationUpdate(onProgress?: (fraction: number) => void, channel?: UpdateChannel): Promise<boolean>;
   restartApplication(): Promise<boolean>;
   readDataset(name: string): Promise<string>;
 }
