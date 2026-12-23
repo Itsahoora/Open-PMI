@@ -39,7 +39,6 @@ struct ResidentSession {
 /// The inference engine. Session maps are keyed by model id.
 pub struct Engine {
     environment: OnceLock<ort::environment::Environment>,
-    environment_error: RwLock<Option<String>>,
     sessions: Mutex<HashMap<String, Arc<ResidentSession>>>,
     usage_order: Mutex<Vec<String>>,
     /// Set at startup when a bundled runtime library was found.
@@ -56,7 +55,6 @@ impl Engine {
     pub fn new() -> Self {
         Self {
             environment: OnceLock::new(),
-            environment_error: RwLock::new(None),
             sessions: Mutex::new(HashMap::new()),
             usage_order: Mutex::new(Vec::new()),
             runtime_library: RwLock::new(None),
@@ -220,7 +218,7 @@ impl Engine {
             );
         }
         let flat: Vec<f32> = rows.iter().flat_map(|row| row.iter().copied()).collect();
-        if flat.len() % width != 0 {
+        if !flat.len().is_multiple_of(width) {
             bail!("feature rows have inconsistent widths");
         }
         let shape = [rows.len(), width];
