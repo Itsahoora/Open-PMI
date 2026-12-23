@@ -84,20 +84,57 @@ export function RuntimeScope({ children }: { children: React.ReactNode }) {
 
   const refresh = useCallback(async () => {
     await Promise.all([refreshRegistry(), refreshExperiments(), refreshJobs()]);
-    const active = providerRef.current;
-    if (active) {
-      try {
-        setCapabilities(await active.capabilities());
-      } catch (cause) {
-        setError(String(cause));
-      }
-    }
   }, [refreshRegistry, refreshExperiments, refreshJobs]);
 
   // Boot: create the provider, wire training events, initial refresh.
+  // Training events (log lines / progress ticks) can arrive dozens of
+  // times per second during a real training run; applying each one as
+  // its own setState re-rendered the whole workstation per line. They
+  // are coalesced here into one committed update per flush window.
   useEffect(() => {
     let disposed = false;
     let unsubscribe: (() => void) | undefined;
+
+    const pendingLogs = new Map<string, string[]>();
+    const pendingProgress = new Map<string, { percent?: number; step?: string }>();
+    let flushTimer: number | null = null;
+
+    const flush = () => {
+      flushTimer = null;
+      if (disposed) return;
+      setJobs((previous) => {
+        let next = previous;
+        for (const [modelId, lines] of pendingLogs) {
+          const job = next.find((candidate) => candidate.model_id === modelId);
+          if (!job) continue;
+          next =
+            next === previous ? [...previous] : next;
+          next[next.indexOf(job)] = {
+            ...job,
+            log_tail: [...job.log_tail, ...lines].slice(-40),
+          };
+        }
+        for (const [modelId, progress] of pendingProgress) {
+          const job = next.find((candidate) => candidate.model_id === modelId);
+          if (!job) continue;
+          if (next === previous) next = [...previous];
+          next[next.indexOf(job)] = {
+            ...job,
+            progress_percent: progress.percent ?? job.progress_percent,
+            progress_step: progress.step ?? job.progress_step,
+          };
+        }
+        return next === previous ? previous : next;
+      });
+      pendingLogs.clear();
+      pendingProgress.clear();
+    };
+
+    const scheduleFlush = () => {
+      if (flushTimer === null) {
+        flushTimer = window.setTimeout(flush, 200);
+      }
+    };
 
     (async () => {
       try {
@@ -105,34 +142,23 @@ export function RuntimeScope({ children }: { children: React.ReactNode }) {
         if (disposed) return;
         providerRef.current = created;
         setProvider(created);
+        // Single capability fetch at boot (the provider memoizes it).
         setCapabilities(await created.capabilities());
         await refresh();
         setReady(true);
 
         const stop = created.onTrainingEvent((event: TrainingEvent) => {
           if (event.type === 'log') {
-            setJobs((previous) =>
-              previous.map((job) =>
-                job.model_id === event.model_id
-                  ? {
-                      ...job,
-                      log_tail: [...job.log_tail, event.line].slice(-40),
-                    }
-                  : job,
-              ),
-            );
+            const lines = pendingLogs.get(event.model_id) ?? [];
+            lines.push(event.line);
+            pendingLogs.set(event.model_id, lines);
+            scheduleFlush();
           } else if (event.type === 'progress') {
-            setJobs((previous) =>
-              previous.map((job) =>
-                job.model_id === event.model_id
-                  ? {
-                      ...job,
-                      progress_percent: event.percent ?? job.progress_percent,
-                      progress_step: event.step ?? job.progress_step,
-                    }
-                  : job,
-              ),
-            );
+            pendingProgress.set(event.model_id, {
+              percent: event.percent ?? pendingProgress.get(event.model_id)?.percent,
+              step: event.step ?? pendingProgress.get(event.model_id)?.step,
+            });
+            scheduleFlush();
           } else if (event.type === 'update') {
             void refreshJobs();
             void refreshExperiments();
@@ -159,6 +185,10 @@ export function RuntimeScope({ children }: { children: React.ReactNode }) {
 
     return () => {
       disposed = true;
+      if (flushTimer !== null) {
+        window.clearTimeout(flushTimer);
+        flushTimer = null;
+      }
       unsubscribe?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

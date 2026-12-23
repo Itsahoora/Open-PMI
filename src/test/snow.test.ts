@@ -335,3 +335,68 @@ describe('surface registry identity', () => {
     document.body.removeChild(host);
   });
 });
+
+describe('snow adaptive frame budget', () => {
+  const mockContext = () =>
+    ({
+      clearRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      closePath: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      arc: vi.fn(),
+      setTransform: vi.fn(),
+      createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      globalAlpha: 1,
+    }) as unknown as CanvasRenderingContext2D;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('sheds budget under sustained slow frames, floors at 0.3, recovers under fast frames', async () => {
+    const { nextBudgetScale } = await import('../snow/engine');
+    // Sustained 40ms frames: 1 -> 0.85 -> 0.7 -> ... -> 0.3 (floor)
+    let scale = 1;
+    for (let i = 0; i < 10; i += 1) scale = nextBudgetScale(scale, 40);
+    expect(scale).toBeCloseTo(0.3);
+    // Floor is absolute: never below 0.3
+    scale = nextBudgetScale(scale, 40);
+    expect(scale).toBeCloseTo(0.3);
+    // Sustained 16ms frames win budget back, capped at 1
+    for (let i = 0; i < 10; i += 1) scale = nextBudgetScale(scale, 16);
+    expect(scale).toBeCloseTo(1);
+    // Healthy frames leave the budget untouched
+    expect(nextBudgetScale(0.7, 24)).toBeCloseTo(0.7);
+    expect(nextBudgetScale(0.7, null)).toBeCloseTo(0.7);
+  });
+
+  it('applies the load scale to the spawn budget (fewer particles under load)', async () => {
+    const { SnowEngine } = await import('../snow/engine');
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => mockContext());
+    const engine = new SnowEngine({
+      backCanvas: document.createElement('canvas'),
+      frontCanvas: document.createElement('canvas'),
+      getSettings: () => ({ level: 'high', route: '/app', reducedMotion: false }),
+    });
+    engine.start();
+    engine.applyLoadDecision(40); // sustained jank -> shed 15%
+    for (let i = 0; i < 400; i += 1) engine.advance(1 / 60);
+    const underLoad = engine.alive;
+    engine.applyLoadDecision(16); // headroom -> recover
+    for (let i = 0; i < 400; i += 1) engine.advance(1 / 60);
+    const recovered = engine.alive;
+    engine.destroy();
+    expect(recovered).toBeGreaterThan(underLoad);
+    expect(engine.loadScale).toBeGreaterThan(0.85);
+  });
+});

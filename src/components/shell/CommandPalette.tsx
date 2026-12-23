@@ -151,7 +151,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       aria-modal="true"
       aria-label={t('palette.hint')}
     >
-      <div className="palette-window glass-3" onKeyDown={onKeyDown}>
+      <div className="palette-window glass-3 glass-fx" onKeyDown={onKeyDown}>
         <div className="flex items-center gap-2 px-3">
           <Search size={15} className="text-polar-muted shrink-0" />
           <input

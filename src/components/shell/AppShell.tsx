@@ -313,7 +313,7 @@ export function AppShell() {
             aria-label={t('common.close')}
             onClick={() => setSheetOpen(false)}
           />
-          <div className="mobile-sheet glass" role="dialog" aria-label={t('nav.more')}>
+          <div className="mobile-sheet glass glass-fx" role="dialog" aria-label={t('nav.more')}>
             <div className="flex items-center justify-between mb-2 px-1">
               <span className="eyebrow">{t('nav.more')}</span>
               <button
