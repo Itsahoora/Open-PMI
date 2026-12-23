@@ -1,15 +1,18 @@
 /**
  * Settings — appearance (the three Polar themes + ambient motion),
- * language, the update system (desktop updater / PWA shell) and the
- * optional companion-engine endpoint. Updates are user-controlled.
+ * language, the update system (desktop updater channels / PWA shell)
+ * and the optional companion-engine endpoint. Updates are
+ * user-controlled.
  */
 
 import React, { useState } from 'react';
 import { versionInfo } from '../../pwa/version';
-import { CheckCircle2, Circle, Download, Globe2, Snowflake, MoonStar, Sun } from 'lucide-react';
+import { CheckCircle2, Circle, Download, Globe2, Snowflake, MoonStar, Sun, Rocket, FlaskConical } from 'lucide-react';
 import { useI18n, localeNames, type Locale } from '../../i18n';
 import { useTheme, type AmbientMotion, type SnowfallLevel, type Theme } from '../../context/ThemeContext';
 import { useRuntime } from '../../runtime/context';
+import type { UpdateChannel } from '../../runtime/types';
+import { readUpdateChannel, writeUpdateChannel } from '../../runtime/update-channel';
 import { useToast } from '../../state/toasts';
 import { GlassButton, Instrument, PageHeader } from '../../design/primitives';
 
@@ -19,30 +22,44 @@ const THEMES: Array<{ id: Theme; icon: React.ReactNode; labelKey: 'settings.them
   { id: 'daylight', icon: <Sun size={16} />, labelKey: 'settings.themeDaylight', descKey: 'settings.themeDaylightDesc' },
 ];
 
+const CHANNELS: Array<{
+  id: UpdateChannel;
+  icon: React.ReactNode;
+  labelKey: 'settings.channelStable' | 'settings.channelDevelopment';
+  descKey: 'settings.channelStableDesc' | 'settings.channelDevelopmentDesc';
+}> = [
+  { id: 'stable', icon: <CheckCircle2 size={16} />, labelKey: 'settings.channelStable', descKey: 'settings.channelStableDesc' },
+  { id: 'development', icon: <FlaskConical size={16} />, labelKey: 'settings.channelDevelopment', descKey: 'settings.channelDevelopmentDesc' },
+];
+
 export function SettingsPage() {
   const { t, locale, setLocale } = useI18n();
   const { theme, setTheme, motion, setMotion, snowfall, setSnowfall } = useTheme();
   const { provider, capabilities } = useRuntime();
   const { toast } = useToast();
   const [updateState, setUpdateState] = useState<
-    { state: 'idle' } | { state: 'checking' } | { state: 'available'; version: string; notes?: string } | { state: 'upToDate' } | { state: 'installing'; percent: number }
+    { state: 'idle' } | { state: 'checking' } | { state: 'available'; version: string; notes?: string } | { state: 'upToDate'; latest?: string } | { state: 'installing'; percent: number }
   >({ state: 'idle' });
   const [engineUrl, setEngineUrl] = React.useState(
     () => (typeof window !== 'undefined' ? window.localStorage.getItem('open-pmi-engine-url') ?? '' : ''),
   );
+  // Desktop release channel (stable / development), persisted so it
+  // survives restarts. The web build never renders the selector.
+  const [channel, setChannel] = useState<UpdateChannel>(readUpdateChannel);
+  const [pendingChannel, setPendingChannel] = useState<UpdateChannel | null>(null);
 
   const isDesktop = capabilities?.runtime === 'tauri-desktop';
   const appVersion = versionInfo.version;
 
-  const checkUpdate = async () => {
+  const checkUpdate = async (target: UpdateChannel = channel) => {
     if (!provider) return;
     setUpdateState({ state: 'checking' });
     try {
-      const result = await provider.checkApplicationUpdate();
+      const result = await provider.checkApplicationUpdate(target);
       if (result.available && result.version) {
         setUpdateState({ state: 'available', version: result.version, notes: result.notes });
       } else {
-        setUpdateState({ state: 'upToDate' });
+        setUpdateState({ state: 'upToDate', latest: result.version });
       }
     } catch (error) {
       // A failed update check is a recoverable condition, never an
@@ -56,8 +73,9 @@ export function SettingsPage() {
     if (!provider) return;
     setUpdateState({ state: 'installing', percent: 0 });
     try {
-      const installed = await provider.installApplicationUpdate((fraction) =>
-        setUpdateState({ state: 'installing', percent: Math.round(fraction * 100) }),
+      const installed = await provider.installApplicationUpdate(
+        (fraction) => setUpdateState({ state: 'installing', percent: Math.round(fraction * 100) }),
+        channel,
       );
       if (installed) {
         toast({ title: t('toast.updateInstalled'), variant: 'success' });
@@ -67,6 +85,19 @@ export function SettingsPage() {
       toast({ title: t('toast.updateFailed'), body: String(error), variant: 'error' });
       setUpdateState({ state: 'idle' });
     }
+  };
+
+  const applyChannelSwitch = (next: UpdateChannel) => {
+    setChannel(next);
+    setPendingChannel(null);
+    writeUpdateChannel(next);
+    toast({
+      title: t('settings.channelSwitched', { channel: t(next === 'stable' ? 'settings.channelStable' : 'settings.channelDevelopment') }),
+      variant: 'info',
+    });
+    // Checks after a switch use the new channel immediately — the user
+    // sees what the channel actually resolves to.
+    void checkUpdate(next);
   };
 
   return (
@@ -177,6 +208,61 @@ export function SettingsPage() {
             <p className="text-xs text-polar-muted mb-3">
               {isDesktop ? t('settings.updatesDesktop') : t('settings.updatesWeb')}
             </p>
+
+            {/* Desktop-only release channel selector. The web/PWA build
+                never renders it — the service-worker shell update is the
+                whole update story in the browser. */}
+            {isDesktop && (
+              <div className="mt-1 mb-3">
+                <div className="eyebrow mb-2">{t('settings.updateChannel')}</div>
+                <div className="grid gap-2">
+                  {CHANNELS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      disabled={updateState.state === 'installing'}
+                      onClick={() => {
+                        if (option.id !== channel) setPendingChannel(option.id);
+                      }}
+                      className={`glass-2 p-3 flex items-start gap-3 text-start transition-colors ${
+                        channel === option.id ? 'border-polar-accent/50' : ''
+                      }`}
+                    >
+                      {option.icon}
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm">{t(option.labelKey)}</span>
+                        <span className="block text-xs text-polar-muted">{t(option.descKey)}</span>
+                      </span>
+                      {channel === option.id ? (
+                        <CheckCircle2 size={16} className="text-polar-accent-strong shrink-0" />
+                      ) : (
+                        <Circle size={16} className="text-polar-muted shrink-0" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs text-polar-muted mt-2">{t('settings.updateChannelHint')}</p>
+                {pendingChannel && (
+                  <div className="glass-2 p-3 mt-2">
+                    <p className="text-xs text-polar-secondary mb-2">
+                      {t('settings.channelSwitchConfirm', {
+                        channel: t(pendingChannel === 'stable' ? 'settings.channelStable' : 'settings.channelDevelopment'),
+                      })}
+                    </p>
+                    <div className="flex gap-2">
+                      <GlassButton variant="primary" onClick={() => applyChannelSwitch(pendingChannel)}>
+                        <Rocket size={14} />
+                        {t('settings.channelSwitchApply')}
+                      </GlassButton>
+                      <GlassButton variant="secondary" onClick={() => setPendingChannel(null)}>
+                        {t('settings.channelSwitchCancel')}
+                      </GlassButton>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-2">
               <GlassButton
                 variant="secondary"
@@ -198,7 +284,18 @@ export function SettingsPage() {
               </p>
             )}
             {updateState.state === 'upToDate' && (
-              <p className="text-xs text-polar-success mt-2">{t('settings.upToDate')}</p>
+              <p className="text-xs text-polar-success mt-2">
+                {t('settings.upToDate')}
+                {updateState.latest && isDesktop && (
+                  <span className="text-polar-muted">
+                    {' '}
+                    ·{' '}
+                    {t('settings.latestVersion', {
+                      channel: t(channel === 'stable' ? 'settings.channelStable' : 'settings.channelDevelopment'),
+                    })}: <span className="mono ltr-embed">{updateState.latest}</span>
+                  </span>
+                )}
+              </p>
             )}
             {updateState.state === 'installing' && (
               <div className="mt-3">

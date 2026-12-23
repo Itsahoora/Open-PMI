@@ -24,7 +24,7 @@ import type {
   RuntimeCapabilities,
   TrainingJob,
 } from '../types';
-import { RuntimeError, type ImportPayload, type RuntimeProvider, type TrainingEvent, type UpdateCheckResult } from './types';
+import { RuntimeError, type ImportPayload, type RuntimeProvider, type TrainingEvent, type UpdateChannel, type UpdateCheckResult } from './types';
 
 export function configuredEngineUrl(): string | null {
   const url = typeof window !== 'undefined' ? window.localStorage.getItem('open-pmi-engine-url') : null;
@@ -176,12 +176,15 @@ export class EngineRuntimeProvider implements RuntimeProvider {
     return () => source.close();
   }
 
-  async checkApplicationUpdate(): Promise<UpdateCheckResult> {
+  async checkApplicationUpdate(_channel?: UpdateChannel): Promise<UpdateCheckResult> {
     // Companion deployments update the engine, not this shell.
     return { available: false };
   }
 
-  async installApplicationUpdate(): Promise<boolean> {
+  async installApplicationUpdate(
+    _onProgress?: (fraction: number) => void,
+    _channel?: UpdateChannel,
+  ): Promise<boolean> {
     return false;
   }
 

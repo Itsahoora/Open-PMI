@@ -21,6 +21,7 @@ pub mod engine;
 pub mod python;
 pub mod state;
 pub mod training;
+pub mod updater;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -61,11 +62,9 @@ pub fn run() {
 
             let engine = Arc::new(engine::Engine::new());
             if let Some(library) = engine::resolve_runtime_library(&resource_dir) {
-                engine
-                    .runtime_library
-                    .write()
-                    .ok()
-                    .map(|mut slot| *slot = Some(library));
+                if let Ok(mut slot) = engine.runtime_library.write() {
+                    *slot = Some(library);
+                }
             }
 
             let python_command = python::PythonCommand::probe();
@@ -104,6 +103,8 @@ pub fn run() {
             commands::diagnostics,
             commands::read_dataset,
             commands::runtime_capabilities,
+            updater::check_channel_update,
+            updater::install_channel_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Open-PMI Solaris Noir");

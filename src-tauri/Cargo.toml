@@ -40,6 +40,13 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["api-23"
 # in lib.rs never registers this plugin.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
+# Channel-aware update checks (updater.rs) resolve GitHub releases with
+# reqwest — the same major version the updater plugin itself uses, so
+# the dependency graph stays deduplicated. The rustls + webpki-roots
+# features keep the Linux build free of any OpenSSL system dependency
+# and bundle their own CA store.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "webpki-roots"] }
+semver = "1"
 
 [profile.release]
 lto = true
