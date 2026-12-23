@@ -1,0 +1,48 @@
+name: Release (development)
+
+# DEVELOPMENT channel orchestrator: prereleases from dev. Same pipeline
+# as the stable channel (.github/workflows/release-build.yml) but with
+# a disjoint tag namespace (vX.Y.Z-dev.N), prerelease=true, and
+# make_latest=false — a development release can never become the
+# repository's /releases/latest or overwrite a stable tag.
+#
+# The desktop app's "Development" update channel resolves exactly these
+# tags (see src-tauri/src/updater.rs: releases tagged *-dev.N).
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Choose development release tag
+    runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.release-tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Choose development release tag
+        id: release-tag
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="v${VERSION}-dev.${GITHUB_RUN_NUMBER}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Development release pipeline
+    needs: tag
+    uses: ./.github/workflows/release-build.yml
+    with:
+      release_tag: ${{ needs.tag.outputs.release_tag }}
+      channel: development
+      prerelease: true
+      make_latest: false
+      include_updater_json: false

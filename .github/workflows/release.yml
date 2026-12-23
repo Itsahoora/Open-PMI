@@ -1,7 +1,12 @@
 name: Release
 
-# Produces Windows, Linux and macOS installers plus the versioned web app.
-# Signed in-app updater bundles remain disabled until repository keys are configured.
+# STABLE channel orchestrator: production releases from main and v* tags.
+# The actual pipeline (build, verify, gate, publish) lives in the shared
+# reusable workflow .github/workflows/release-build.yml; the development
+# channel uses the same pipeline via release-dev.yml. A stable release
+# can never be overwritten by a development release: the channels use
+# disjoint tag namespaces (vX.Y.Z-build.N / vX.Y.Z-dev.N) and dev
+# releases are GitHub prereleases that never become /releases/latest.
 
 on:
   push:
@@ -9,12 +14,13 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-permissions:
-  contents: write
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  web:
-    name: Web application (PWA)
+  tag:
+    name: Choose release tag
     runs-on: ubuntu-latest
     outputs:
       release_tag: ${{ steps.release-tag.outputs.tag }}
@@ -33,153 +39,17 @@ jobs:
             TAG="v${VERSION}-build-${GITHUB_RUN_NUMBER}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-      - run: npm ci
-      - run: npm run test
-      - name: Build web app with trained baseline models
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r python/requirements.txt
-          npm run train:all
-          npm run build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-app
-          path: dist
 
-  verify:
-    name: Verify (Rust contracts · manifests · inference)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Core Rust contracts (tests + clippy + fmt)
-        working-directory: crates/open-pmi-core
-        run: |
-          cargo test --locked
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo fmt --all --check
-      - name: Manifest + inference verification
-        run: |
-          pip install -r python/requirements.txt
-          python python/tools/validate_manifest.py --all src-tauri/models
-          pip install onnxruntime==1.31.0
-          python python/tools/verify_manifest_inference.py --all
-      - name: Training lifecycle (staged promote, tamper rejection)
-        run: python python/tools/verify_training_lifecycle.py
-
-  desktop:
-    name: Desktop (${{ matrix.label }})
-    needs: [web, verify]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: windows-x64
-            os: windows-latest
-            args: ''
-            ort_target: x86_64-pc-windows-msvc
-          - label: linux-x64
-            os: ubuntu-latest
-            args: ''
-            ort_target: x86_64-unknown-linux-gnu
-            ort_version: '1.31.0'
-          - label: macos-arm64
-            # Native Apple-silicon runner (macOS 26). macos-latest is
-            # arm64-only, so it can only ever build the aarch64 target.
-            os: macos-26
-            args: '--target aarch64-apple-darwin'
-            ort_target: aarch64-apple-darwin
-            ort_version: '1.31.0'
-          - label: macos-x64
-            # Native Intel runner (macOS 26) — the only hosted label that
-            # is x86_64. macos-latest (arm64) forced this build to
-            # cross-compile; now both .dmg artifacts are built natively.
-            os: macos-26-intel
-            args: '--target x86_64-apple-darwin'
-            ort_target: x86_64-apple-darwin
-            # 1.31.0 publishes no osx-x86_64 archive (that 404 broke the
-            # Intel build); 1.23.2 is the last Intel macOS runtime.
-            ort_version: '1.23.2'
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install Linux build dependencies
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev pkg-config
-      - run: npm ci
-      - name: Train baseline models (bundles real artifacts)
-        run: |
-          pip install -r python/requirements.txt
-          npm run train:all
-      - name: Fetch the platform ONNX Runtime
-        if: matrix.os != 'windows-latest'
-        # Each macOS runner now matches its build target (arm64 runner ->
-        # aarch64 build, Intel runner -> x86_64 build), but --target stays
-        # load-bearing: it pins the ONNX Runtime archive to the
-        # architecture the app bundles instead of trusting host
-        # autodetection, so a runner or host change can never package the
-        # wrong dylib. The runtime version is explicit per matrix target
-        # (see ort_version above) — never silently substitute another
-        # version or architecture. Both 1.31.0 and 1.23.2 satisfy the Rust
-        # ort crate's api-23 contract; the fetch script verifies each
-        # archive's pinned SHA-256 and the extracted library's CPU
-        # architecture. Windows keeps the committed
-        # src-tauri/runtime/onnxruntime.dll (1.31.0).
-        run: python tools/fetch_ort.py --target ${{ matrix.ort_target }} --version ${{ matrix.ort_version }}
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          # Each macOS runner now matches its build target natively, so a
-          # job only installs the Rust target it builds with — a no-op on
-          # the matching host, and explicit insurance if GitHub ever moves
-          # a label to a different architecture. (matrix.ort_target holds
-          # exactly the Rust target triple this job compiles for.)
-          targets: ${{ contains(matrix.os, 'macos') && matrix.ort_target || '' }}
-      - name: Build desktop installers
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ needs.web.outputs.release_tag }}
-          releaseName: 'Open-PMI ${{ needs.web.outputs.release_tag }} — Polar Observatory'
-          releaseBody: 'See the assets for Windows, Linux and macOS installers. The web app is deployed separately from the repository main branch.'
-          releaseDraft: true
-          prerelease: false
-          includeUpdaterJson: false
-          args: ${{ matrix.args }}
-  publish:
-    name: Publish complete release
-    needs: [web, desktop]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Publish after all platform bundles are attached
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ needs.web.outputs.release_tag }}
-        run: |
-          RELEASE_ID="$(
-            gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate \
-              --jq '.[] | select(.tag_name == env.RELEASE_TAG) | .id' |
-              head -n 1
-          )"
-
-          if [ -z "${RELEASE_ID}" ] || [ "${RELEASE_ID}" = "null" ] ||
-             [[ ! "${RELEASE_ID}" =~ ^[0-9]+$ ]]; then
-            echo "::error::Draft release for ${RELEASE_TAG} was not found"
-            exit 1
-          fi
-
-          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
-            -X PATCH -f draft=false -f make_latest=true
+  build:
+    name: Stable release pipeline
+    needs: tag
+    uses: ./.github/workflows/release-build.yml
+    with:
+      release_tag: ${{ needs.tag.outputs.release_tag }}
+      channel: stable
+      prerelease: false
+      make_latest: true
+      # Signed in-app updater manifests (latest-stable.json) activate
+      # once repository signing keys exist; the channel plumbing in the
+      # app already resolves them. See docs/RELEASE-CHANNELS.md.
+      include_updater_json: false
