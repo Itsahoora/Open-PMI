@@ -10,6 +10,14 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Validation-only: tests, typecheck, builds and artifact uploads never
+# need to write repository contents. Explicit `contents: read` keeps
+# this minimal regardless of the repository's default workflow
+# permissions setting. (The release orchestrators are the only
+# workflows that legitimately need `contents: write`.)
+permissions:
+  contents: read
+
 # Validation is identical on main and dev: every branch that can feed a
 # release channel runs the full quality gate (tests, typecheck, build,
 # Rust contracts, Python training pipeline, manifest + inference

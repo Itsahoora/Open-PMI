@@ -18,10 +18,26 @@ concurrency:
   group: release-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+# The reusable release pipeline (release-build.yml) creates the draft
+# prerelease, uploads every artifact and flips the draft public — that
+# requires `contents: write`, and a caller can only pass on the
+# permissions it declares itself (GitHub enforces "permissions can
+# only be maintained or reduced, never elevated, through a reusable
+# workflow call"). Without this block the call site granted only the
+# repository default (contents: read) and GitHub rejected the workflow
+# file with "the nested job 'publish' is requesting 'contents: write',
+# but is only allowed 'contents: read'". The built-in GITHUB_TOKEN is
+# sufficient; no personal access token is used.
+permissions:
+  contents: write
+
 jobs:
   tag:
     name: Choose development release tag
     runs-on: ubuntu-latest
+    # This job only computes a string; it never touches the repository.
+    permissions:
+      contents: read
     outputs:
       release_tag: ${{ steps.release-tag.outputs.tag }}
     steps:
@@ -46,3 +62,7 @@ jobs:
       prerelease: true
       make_latest: false
       include_updater_json: false
+    # The pipeline uses the built-in GITHUB_TOKEN (and, once configured,
+    # the repository's Android signing secrets) — inherit passes them
+    # without ever materializing them in the workflow file.
+    secrets: inherit
