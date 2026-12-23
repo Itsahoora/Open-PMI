@@ -314,6 +314,8 @@ See [`docs/PLATFORMS.md`](docs/PLATFORMS.md) for the honest verification matrix.
 | [`docs/PLATFORMS.md`](docs/PLATFORMS.md) | Platform compatibility |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | Solaris Noir design system |
 | [`docs/ANDROID.md`](docs/ANDROID.md) | Android app architecture, build and status |
+| [`docs/RELEASE-CHANNELS.md`](docs/RELEASE-CHANNELS.md) | Branch strategy, CI/CD parity, stable/development release and update channels |
+| [`docs/ENGINEERING-REPORT-2026-12.md`](docs/ENGINEERING-REPORT-2026-12.md) | Full performance/reliability overhaul report (measurements, root causes) |
 | [`docs/VERIFICATION.md`](docs/VERIFICATION.md) | Executed checks and known blockers |
 | [`docs/UPDATES.md`](docs/UPDATES.md) | Desktop and PWA update design |
 | [`data/README.md`](data/README.md) | Bundled dataset provenance |
