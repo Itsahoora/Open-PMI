@@ -538,18 +538,36 @@ jobs:
           # reach the public release.
           verify_dmg_arch() {
             local dmg="$1" want_arch="$2"
-            local mounted
-            mounted="$(hdiutil attach "${dmg}" -nobrowse -readonly | tail -n 1 | cut -f 3-)"
-            local app_binary
-            app_binary="$(find "${mounted}" -name 'Open-PMI*' -type d -maxdepth 2 | head -n 1)/Contents/MacOS/Open-PMI"
-            local archs
-            archs="$(lipo -archs "${app_binary}")"
-            hdiutil detach "${mounted}" -quiet > /dev/null 2>&1 || true
-            if [[ "${archs}" != *"${want_arch}"* ]]; then
+            local mounted app_bundle app_binary archs
+
+            mounted="$(hdiutil attach "$dmg" -nobrowse -readonly | tail -n 1 | cut -f 3-)"
+
+            # macOS BSD find does not support GNU's -maxdepth.
+            app_bundle="$(find "$mounted" -type d -name 'Open-PMI*.app' -print -quit)"
+
+            if [ -z "$app_bundle" ]; then
+              hdiutil detach "$mounted" -quiet || true
+              echo "::error::Could not find Open-PMI.app inside $(basename "$dmg")"
+              exit 1
+            fi
+
+            app_binary="$app_bundle/Contents/MacOS/Open-PMI"
+
+            if [ ! -f "$app_binary" ]; then
+              hdiutil detach "$mounted" -quiet || true
+              echo "::error::App executable missing: $app_binary"
+              exit 1
+            fi
+
+            archs="$(lipo -archs "$app_binary")"
+            hdiutil detach "$mounted" -quiet || true
+
+            if [[ "$archs" != *"$want_arch"* ]]; then
               echo "::error::${dmg} contains ${archs}, expected ${want_arch} — refusing to publish a mis-architected artifact"
               exit 1
             fi
-            echo "  ok  $(basename "${dmg}"): ${archs}"
+
+            echo "  ok  $(basename "$dmg"): ${archs}"
           }
 
           ARM_DMG="$(find ./release-assets -name '*aarch64*.dmg' | head -n 1)"
