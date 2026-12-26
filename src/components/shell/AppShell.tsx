@@ -12,7 +12,7 @@
  * accents near them mark them as warm zones (faster melt).
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Compass,
@@ -82,6 +82,7 @@ export function AppShell() {
   const { theme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
+  const workspaceScrollRef = useRef<HTMLDivElement | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(
@@ -107,10 +108,19 @@ export function AppShell() {
     localStorage.setItem('open-pmi-sidebar', sidebarExpanded ? 'expanded' : 'collapsed');
   }, [sidebarExpanded]);
 
-  // Close the mobile sheet after any navigation.
+  // Close the mobile sheet after any navigation and restore workspace scroll.
   useEffect(() => {
     setSheetOpen(false);
-  }, [location.pathname]);
+    // Reset scroll on route change so new pages don't inherit prior position.
+    // Use instant behavior to avoid disorienting motion during navigation.
+    const scroller = workspaceScrollRef.current;
+    if (scroller && typeof scroller.scrollTo === 'function') {
+      scroller.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    } else if (scroller) {
+      scroller.scrollTop = 0;
+      scroller.scrollLeft = 0;
+    }
+  }, [location.pathname, location.search]);
 
   const loadedCount = registry.filter((entry) => entry.status === 'loaded').length;
   const runningJobs = jobs.filter(
@@ -189,10 +199,12 @@ export function AppShell() {
       </nav>
 
       <div className="workspace">
-        <div className="workspace-scroll" key={location.pathname.split('/').slice(0, 3).join('/')}>
+        <div className="workspace-scroll" ref={workspaceScrollRef}>
           <div className="workspace-plate">
-            <div className="workspace-sheet">
-              <Outlet />
+            <div key={location.pathname} className="workspace-sheet route-enter">
+              <Suspense fallback={<RouteLoading />}>
+                <Outlet />
+              </Suspense>
             </div>
           </div>
         </div>
@@ -376,5 +388,24 @@ function DockItem({ children }: { children: React.ReactNode }) {
     <span className="inline-flex items-center gap-1.5" style={{ fontSize: 'inherit' }}>
       {children}
     </span>
+  );
+}
+
+/** Route-level skeleton shown while a workspace chunk loads.
+ *  Keeps the shell mounted and avoids a blank flash. */
+function RouteLoading() {
+  return (
+    <div className="route-loading-skeleton" aria-hidden="true">
+      <div className="route-loading-bar">
+        <div className="route-loading-bar-fill" />
+      </div>
+      <div className="skeleton skeleton-page-title" />
+      <div className="skeleton skeleton-page-subtitle" />
+      <div className="route-loading-grid">
+        <div className="skeleton skeleton-card" />
+        <div className="skeleton skeleton-card" />
+        <div className="skeleton skeleton-card skeleton-card-wide" />
+      </div>
+    </div>
   );
 }

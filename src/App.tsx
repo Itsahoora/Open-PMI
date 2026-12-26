@@ -21,10 +21,7 @@ import { onPwaUpdate, registerServiceWorker, applyAvailableUpdate } from './pwa/
 import { useToast } from './state/toasts';
 import { useI18n } from './i18n';
 
-// Route-level code splitting. Every workspace and site page is a lazy
-// chunk, so the entry bundle carries only the shell: recharts (448 KB),
-// the three.js PCA explorer and the ORT Web runtimes load when (and
-// only when) the route that needs them is first opened.
+// Route-level code splitting.
 const SiteLayout = lazy(() =>
   import('./pages/site/SiteLayout').then((m) => ({ default: m.SiteLayout })),
 );
@@ -65,7 +62,6 @@ const SettingsPage = lazy(() =>
   import('./pages/app/Settings').then((m) => ({ default: m.SettingsPage })),
 );
 
-
 /**
  * Browser-only: when the service worker has a new application shell
  * waiting, announce it with a user-controlled toast — never reload
@@ -74,6 +70,7 @@ const SettingsPage = lazy(() =>
 function PwaUpdateToast() {
   const { t } = useI18n();
   const { toast } = useToast();
+
   useEffect(() => {
     onPwaUpdate(() => {
       toast({
@@ -89,24 +86,65 @@ function PwaUpdateToast() {
       });
     });
   }, [t, toast]);
+
   return null;
+}
+
+/** Small fallback shown while a site chunk loads. */
+function RouteLoading() {
+  return (
+    <div className="route-loading" role="status" aria-label="Loading page">
+      <div className="frost-spinner" />
+    </div>
+  );
 }
 
 function AppRoutes() {
   return (
     <Routes>
-      {/* Public website — no ML runtime is mounted here, so the
-       * marketing site boots without the ONNX stack, the registry
-       * network waterfall, or any inference capability probing. */}
-      <Route element={<SiteLayout />}>
-        <Route path="/" element={<SiteHome />} />
-        <Route path="/docs" element={<SiteDocs />} />
-        <Route path="/download" element={<SiteDownload />} />
-        <Route path="/privacy" element={<SitePrivacy />} />
+      {/* Public website */}
+      <Route
+        element={
+          <Suspense fallback={<RouteLoading />}>
+            <SiteLayout />
+          </Suspense>
+        }
+      >
+        <Route
+          path="/"
+          element={
+            <Suspense fallback={<RouteLoading />}>
+              <SiteHome />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/docs"
+          element={
+            <Suspense fallback={<RouteLoading />}>
+              <SiteDocs />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/download"
+          element={
+            <Suspense fallback={<RouteLoading />}>
+              <SiteDownload />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/privacy"
+          element={
+            <Suspense fallback={<RouteLoading />}>
+              <SitePrivacy />
+            </Suspense>
+          }
+        />
       </Route>
 
-      {/* Workstation — the runtime scope (provider, registry, training
-       * event stream) is created on entry and disposed on exit. */}
+      {/* Workstation (shell owns route-level Suspense so nav stays mounted) */}
       <Route
         path="/app"
         element={
@@ -125,6 +163,7 @@ function AppRoutes() {
         <Route path="settings" element={<SettingsPage />} />
       </Route>
 
+      {/* Unknown routes */}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
@@ -146,11 +185,9 @@ export default function App() {
             <PwaUpdateToast />
             <div className="polar-canvas" aria-hidden="true" />
             <Snowfall />
-            <Suspense fallback={<div className="polar-canvas" />}>
-              <HashRouter>
-                <AppRoutes />
-              </HashRouter>
-            </Suspense>
+            <HashRouter>
+              <AppRoutes />
+            </HashRouter>
           </ToastProvider>
         </ThemeProvider>
       </I18nProvider>

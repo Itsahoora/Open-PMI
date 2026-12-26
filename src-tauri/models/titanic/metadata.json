@@ -29,7 +29,7 @@
       ]
     ]
   },
-  "training_date": "2026-12-18T21:17:33.029824Z",
+  "training_date": "2026-12-25T12:09:04.395014Z",
   "dataset_info": {
     "name": "Titanic - Machine Learning from Disaster",
     "source": "Seaborn sample dataset (seaborn-data/titanic.csv), derived from the Kaggle Titanic training set",

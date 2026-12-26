@@ -7,7 +7,7 @@
   "author": "Open-PMI training pipeline",
   "framework": {
     "name": "scikit-learn",
-    "version": "1.10.0"
+    "version": "1.9.1"
   },
   "format": "onnx",
   "task": "binary_classification",
@@ -258,7 +258,7 @@
   },
   "artifact": {
     "path": "model.onnx",
-    "sha256": "ff12ea72fef5a9e832e94ce23836bd4e9ef9a43639518001baae1d16e5c1efa8",
+    "sha256": "90145f593a1d4d3f03cf38d5a3c4d1294196a14621814e377cdb509208b4f466",
     "size_bytes": 592262
   },
   "runtime": {
@@ -283,5 +283,5 @@
   },
   "limitations": "Trained on a single historical passenger manifest; probabilities are not causal estimates and the model must not be used outside education.",
   "disclaimer": null,
-  "training_date": "2026-12-18T21:17:33.029824Z"
+  "training_date": "2026-12-25T12:09:04.395014Z"
 }

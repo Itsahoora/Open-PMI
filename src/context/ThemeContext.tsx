@@ -88,6 +88,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     root.dataset.motion = systemReduced || motion === 'reduced' ? 'reduced' : 'full';
     root.dataset.snowfall = snowfall;
     window.localStorage.setItem(STORAGE_KEY, theme);
+    window.localStorage.setItem(MOTION_KEY, motion);
     window.localStorage.setItem(SNOWFALL_KEY, snowfall);
   }, [theme, motion, snowfall, systemReduced]);
 
