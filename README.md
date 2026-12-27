@@ -1,4 +1,4 @@
-# <img src="public/icons/pwa-maskable-512.png" width="92" align="left" /> Open-PMI — Solaris Noir
+# <img src="public/icons/pwa-512.png" width="92" align="left" /> Open-PMI — Solaris Noir
 
 ### An obsidian-and-gold, local-first machine learning observatory (v3.0.0)
 
@@ -12,7 +12,7 @@ and a mobile Android app — one workspace, everywhere your research runs.
 [![Rust](https://img.shields.io/badge/Rust-stable-de5d24.svg?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![ONNX](https://img.shields.io/badge/ONNX_Runtime-local-7c3aed.svg?style=for-the-badge&logo=onnx&logoColor=white)](https://onnxruntime.ai/)
 
-<img src="public/images/polar-observatory-banner.svg" alt="Open-PMI Polar Observatory banner" width="100%">
+<img src="public/images/polar-observatory-banner.png" alt="Open-PMI Polar Observatory banner" width="100%">
 
 <div align="center">
 
@@ -257,7 +257,7 @@ available only in the desktop shell.
 | `npm run verify:manifests` | Validate model manifests |
 | `npm run verify:inference` | Verify manifest inference |
 | `npm run verify:training` | Verify the retraining lifecycle |
-| `npm run icons` | Regenerate PNG icons |
+| `npm run icons` | Regenerate PNG icons from `assets/icon.png` |
 
 ---
 

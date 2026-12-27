@@ -164,7 +164,7 @@ describe('welcome banner stability', () => {
     const banner = screen.getByAltText(
       'Open-PMI Polar Observatory — A Next-Generation Machine Learning Research Environment',
     );
-    expect(banner).toHaveAttribute('src', publicAsset('images/polar-observatory-banner.svg'));
+    expect(banner).toHaveAttribute('src', publicAsset('images/polar-observatory-banner.png'));
   });
 
   it('declares intrinsic dimensions so the layout is stable while the banner loads', () => {

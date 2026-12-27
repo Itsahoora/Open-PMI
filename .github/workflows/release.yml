@@ -1,75 +1,205 @@
 name: Release
 
-# STABLE channel orchestrator: production releases from main and v* tags.
-# The actual pipeline (build, verify, gate, publish) lives in the shared
-# reusable workflow .github/workflows/release-build.yml; the development
-# channel uses the same pipeline via release-dev.yml. A stable release
-# can never be overwritten by a development release: the channels use
-# disjoint tag namespaces (vX.Y.Z-build.N / vX.Y.Z-dev.N) and dev
-# releases are GitHub prereleases that never become /releases/latest.
+# Builds Windows, Linux and macOS installers.
+# Releases are created ONLY when a version tag is pushed.
+# Signed in-app updater bundles remain disabled until repository keys are configured.
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
-  workflow_dispatch:
+    tags: ["v*"]
 
-concurrency:
-  group: release-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
-
-# The reusable release pipeline (release-build.yml) creates the draft
-# release, uploads every artifact and flips the draft public — that
-# requires `contents: write`, and a caller can only pass on the
-# permissions it declares itself (GitHub enforces "permissions can
-# only be maintained or reduced, never elevated, through a reusable
-# workflow call"). Without this block the call site granted only the
-# repository default (contents: read) and GitHub rejected the workflow
-# file with "the nested job 'publish' is requesting 'contents: write',
-# but is only allowed 'contents: read'". The built-in GITHUB_TOKEN is
-# sufficient; no personal access token is used.
 permissions:
   contents: write
 
 jobs:
-  tag:
-    name: Choose release tag
+  web:
+    name: Web application (PWA)
     runs-on: ubuntu-latest
-    # This job only computes a string; it never touches the repository.
-    permissions:
-      contents: read
     outputs:
       release_tag: ${{ steps.release-tag.outputs.tag }}
+
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+
       - name: Choose release tag
         id: release-tag
-        run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            TAG="${GITHUB_REF_NAME}"
-          else
-            VERSION="$(node -p "require('./package.json').version")"
-            TAG="v${VERSION}-build-${GITHUB_RUN_NUMBER}"
-          fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+        run: echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
 
-  build:
-    name: Stable release pipeline
-    needs: tag
-    uses: ./.github/workflows/release-build.yml
-    with:
-      release_tag: ${{ needs.tag.outputs.release_tag }}
-      channel: stable
-      prerelease: false
-      make_latest: true
-      # Signed in-app updater manifests (latest-stable.json) activate
-      # once repository signing keys exist; the channel plumbing in the
-      # app already resolves them. See docs/RELEASE-CHANNELS.md.
-      include_updater_json: false
-    # The pipeline uses the built-in GITHUB_TOKEN (and, once configured,
-    # the repository's Android signing secrets) — inherit passes them
-    # without ever materializing them in the workflow file.
-    secrets: inherit
+      - run: npm ci
+      - run: npm run test
+
+      - name: Build web app with trained baseline models
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r python/requirements.txt
+          npm run train:all
+          npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-app
+          path: dist
+
+  verify:
+    name: Verify (Rust contracts · manifests · inference)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Core Rust contracts (tests + clippy + fmt)
+        working-directory: crates/open-pmi-core
+        run: |
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo fmt --all --check
+
+      - name: Manifest + inference verification
+        run: |
+          pip install -r python/requirements.txt
+          python python/tools/validate_manifest.py --all src-tauri/models
+          pip install onnxruntime==1.31.0
+          python python/tools/verify_manifest_inference.py --all
+
+      - name: Training lifecycle (staged promote, tamper rejection)
+        run: python python/tools/verify_training_lifecycle.py
+
+  desktop:
+    name: Desktop (${{ matrix.label }})
+    needs: [web, verify]
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows-x64
+            os: windows-latest
+            args: ""
+            ort_target: x86_64-pc-windows-msvc
+
+          - label: linux-x64
+            os: ubuntu-latest
+            args: ""
+            ort_target: x86_64-unknown-linux-gnu
+            ort_version: "1.31.0"
+
+          - label: macos-arm64
+            os: macos-26
+            args: "--target aarch64-apple-darwin"
+            ort_target: aarch64-apple-darwin
+            ort_version: "1.31.0"
+
+          - label: macos-x64
+            os: macos-26-intel
+            args: "--target x86_64-apple-darwin"
+            ort_target: x86_64-apple-darwin
+            ort_version: "1.23.2"
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux build dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev pkg-config
+
+      - run: npm ci
+
+      - name: Train baseline models (bundles real artifacts)
+        run: |
+          pip install -r python/requirements.txt
+          npm run train:all
+
+      - name: Fetch the platform ONNX Runtime
+        if: matrix.os != 'windows-latest'
+        run: |
+          python tools/fetch_ort.py \
+            --target ${{ matrix.ort_target }} \
+            --version ${{ matrix.ort_version }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ contains(matrix.os, 'macos') && matrix.ort_target || '' }}
+
+      - name: Build desktop installers
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ needs.web.outputs.release_tag }}
+          releaseName: "Open-PMI ${{ needs.web.outputs.release_tag }} — Solaris Noir"
+          releaseBody: |
+            Open-PMI desktop installers for Windows, Linux and macOS.
+
+            **Release type:** Automatically determined from the version tag.
+
+            The web application is deployed separately.
+          releaseDraft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          includeUpdaterJson: false
+          args: ${{ matrix.args }}
+
+  publish:
+    name: Publish complete release
+    needs: [web, desktop]
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Publish after all platform bundles are attached
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.web.outputs.release_tag }}
+
+        run: |
+          RELEASE_ID="$(
+            gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate \
+              --jq '.[] | select(.tag_name == env.RELEASE_TAG) | .id' |
+              head -n 1
+          )"
+
+          if [ -z "${RELEASE_ID}" ] || \
+             [ "${RELEASE_ID}" = "null" ] || \
+             [[ ! "${RELEASE_ID}" =~ ^[0-9]+$ ]]; then
+            echo "::error::Draft release for ${RELEASE_TAG} was not found"
+            exit 1
+          fi
+
+          if [[ "${RELEASE_TAG}" == *-* ]]; then
+            echo "Publishing prerelease: ${RELEASE_TAG}"
+
+            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+              -X PATCH \
+              -f draft=false \
+              -f prerelease=true
+          else
+            echo "Publishing stable release: ${RELEASE_TAG}"
+
+            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+              -X PATCH \
+              -f draft=false \
+              -f prerelease=false \
+              -f make_latest=true
+          fi
