@@ -1,205 +1,24 @@
 name: Release
 
-# Builds Windows, Linux and macOS installers.
-# Releases are created ONLY when a version tag is pushed.
-# Signed in-app updater bundles remain disabled until repository keys are configured.
-
+# Stable releases only.
+# Development and other prerelease tags are handled separately.
 on:
   push:
-    tags: ["v*"]
+    tags:
+      - "v*"
+      - "!*-*"
 
 permissions:
   contents: write
 
 jobs:
-  web:
-    name: Web application (PWA)
-    runs-on: ubuntu-latest
-    outputs:
-      release_tag: ${{ steps.release-tag.outputs.tag }}
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-
-      - name: Choose release tag
-        id: release-tag
-        run: echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-
-      - run: npm ci
-      - run: npm run test
-
-      - name: Build web app with trained baseline models
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r python/requirements.txt
-          npm run train:all
-          npm run build
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-app
-          path: dist
-
-  verify:
-    name: Verify (Rust contracts · manifests · inference)
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Core Rust contracts (tests + clippy + fmt)
-        working-directory: crates/open-pmi-core
-        run: |
-          cargo test --locked
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo fmt --all --check
-
-      - name: Manifest + inference verification
-        run: |
-          pip install -r python/requirements.txt
-          python python/tools/validate_manifest.py --all src-tauri/models
-          pip install onnxruntime==1.31.0
-          python python/tools/verify_manifest_inference.py --all
-
-      - name: Training lifecycle (staged promote, tamper rejection)
-        run: python python/tools/verify_training_lifecycle.py
-
-  desktop:
-    name: Desktop (${{ matrix.label }})
-    needs: [web, verify]
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: windows-x64
-            os: windows-latest
-            args: ""
-            ort_target: x86_64-pc-windows-msvc
-
-          - label: linux-x64
-            os: ubuntu-latest
-            args: ""
-            ort_target: x86_64-unknown-linux-gnu
-            ort_version: "1.31.0"
-
-          - label: macos-arm64
-            os: macos-26
-            args: "--target aarch64-apple-darwin"
-            ort_target: aarch64-apple-darwin
-            ort_version: "1.31.0"
-
-          - label: macos-x64
-            os: macos-26-intel
-            args: "--target x86_64-apple-darwin"
-            ort_target: x86_64-apple-darwin
-            ort_version: "1.23.2"
-
-    runs-on: ${{ matrix.os }}
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install Linux build dependencies
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev pkg-config
-
-      - run: npm ci
-
-      - name: Train baseline models (bundles real artifacts)
-        run: |
-          pip install -r python/requirements.txt
-          npm run train:all
-
-      - name: Fetch the platform ONNX Runtime
-        if: matrix.os != 'windows-latest'
-        run: |
-          python tools/fetch_ort.py \
-            --target ${{ matrix.ort_target }} \
-            --version ${{ matrix.ort_version }}
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ contains(matrix.os, 'macos') && matrix.ort_target || '' }}
-
-      - name: Build desktop installers
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ needs.web.outputs.release_tag }}
-          releaseName: "Open-PMI ${{ needs.web.outputs.release_tag }} — Solaris Noir"
-          releaseBody: |
-            Open-PMI desktop installers for Windows, Linux and macOS.
-
-            **Release type:** Automatically determined from the version tag.
-
-            The web application is deployed separately.
-          releaseDraft: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          includeUpdaterJson: false
-          args: ${{ matrix.args }}
-
-  publish:
-    name: Publish complete release
-    needs: [web, desktop]
-    runs-on: ubuntu-latest
-
-    permissions:
-      contents: write
-
-    steps:
-      - name: Publish after all platform bundles are attached
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ needs.web.outputs.release_tag }}
-
-        run: |
-          RELEASE_ID="$(
-            gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate \
-              --jq '.[] | select(.tag_name == env.RELEASE_TAG) | .id' |
-              head -n 1
-          )"
-
-          if [ -z "${RELEASE_ID}" ] || \
-             [ "${RELEASE_ID}" = "null" ] || \
-             [[ ! "${RELEASE_ID}" =~ ^[0-9]+$ ]]; then
-            echo "::error::Draft release for ${RELEASE_TAG} was not found"
-            exit 1
-          fi
-
-          if [[ "${RELEASE_TAG}" == *-* ]]; then
-            echo "Publishing prerelease: ${RELEASE_TAG}"
-
-            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
-              -X PATCH \
-              -f draft=false \
-              -f prerelease=true
-          else
-            echo "Publishing stable release: ${RELEASE_TAG}"
-
-            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
-              -X PATCH \
-              -f draft=false \
-              -f prerelease=false \
-              -f make_latest=true
-          fi
+  release:
+    name: Build and publish stable release
+    uses: ./.github/workflows/release-build.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+      channel: stable
+      prerelease: false
+      make_latest: true
+      include_updater_json: false
+    secrets: inherit
