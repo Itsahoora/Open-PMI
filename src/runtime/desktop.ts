@@ -18,7 +18,29 @@ import type {
   TrainingJob,
   TrainingSpec,
 } from '../types';
-import { RuntimeError, type ImportPayload, type RuntimeProvider, type TrainingEvent, type UpdateCheckResult } from './types';
+import {
+  RuntimeError,
+  type ImportPayload,
+  type RuntimeProvider,
+  type TrainingEvent,
+  type UpdateChannel,
+  type UpdateCheckResult,
+} from './types';
+
+/** Shape of the `check_channel_update` / `install_channel_update`
+ * Rust command payloads (src-tauri/src/updater.rs). */
+interface ChannelUpdateReport {
+  channel: string;
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  release_tag: string;
+  release_url: string;
+  release_name: string | null;
+  release_notes: string | null;
+  published_at: string | null;
+  updater_manifest_url: string;
+}
 
 interface TauriEventApi {
   listen: (channel: string, handler: (event: { payload: unknown }) => void) => Promise<() => void>;
@@ -197,40 +219,63 @@ export class DesktopRuntimeProvider implements RuntimeProvider {
     };
   }
 
-  async checkApplicationUpdate(): Promise<UpdateCheckResult> {
+  async checkApplicationUpdate(channel?: UpdateChannel): Promise<UpdateCheckResult> {
     try {
-      const updater = await import('@tauri-apps/plugin-updater');
-      const update = await updater.check();
-      if (update) {
-        return {
-          available: true,
-          version: update.version,
-          notes: update.body ?? '',
-        };
+      // The channel-aware Rust command resolves the actual GitHub
+      // release for the channel (stable = latest non-prerelease,
+      // development = latest -dev.N prerelease) and compares it with
+      // the installed version using real semver ordering.
+      const invoke = await core();
+      const report = await invoke.invoke<ChannelUpdateReport>('check_channel_update', {
+        channel: channel ?? 'stable',
+      });
+      if (!report.update_available) {
+        return { available: false, version: report.latest_version };
       }
-      return { available: false };
+      return {
+        available: true,
+        version: report.latest_version,
+        notes: [
+          report.release_name ?? report.release_tag,
+          report.published_at ? new Date(report.published_at).toLocaleDateString() : '',
+          report.release_notes ?? '',
+        ]
+          .filter(Boolean)
+          .join(' — '),
+      };
     } catch (error) {
       return { available: false, error: String(error) };
     }
   }
 
-  async installApplicationUpdate(onProgress?: (fraction: number) => void): Promise<boolean> {
-    const updater = await import('@tauri-apps/plugin-updater');
-    const update = await updater.check();
-    if (!update) return false;
+  async installApplicationUpdate(
+    onProgress?: (fraction: number) => void,
+    channel?: UpdateChannel,
+  ): Promise<boolean> {
+    const invoke = await core();
+    // Download/install progress arrives as channel-update-progress
+    // events from Rust (received bytes / total bytes).
+    const events = await eventApi();
     let received = 0;
-    let total = 0;
-    await update.downloadAndInstall((event) => {
-      if (event.event === 'Started' && event.data.contentLength) {
-        total = event.data.contentLength;
-      } else if (event.event === 'Progress') {
-        received += event.data.chunkLength;
-        if (total > 0) {
-          onProgress?.(Math.min(1, received / total));
-        }
+    let total: number | null = null;
+    const stop = await events.listen('channel-update-progress', (event) => {
+      const progress = event.payload as { received?: number; total?: number | null };
+      if (typeof progress.received === 'number') received = progress.received;
+      if (typeof progress.total === 'number') total = progress.total;
+      if (onProgress && total && total > 0) {
+        onProgress(Math.min(1, received / total));
       }
     });
-    return true;
+    try {
+      // Errors from Rust carry precise, user-actionable messages (e.g.
+      // "release vX has no signed updater manifest — the repository's
+      // update signing keys are not configured yet"); they surface
+      // verbatim, never as a silent false.
+      await invoke.invoke('install_channel_update', { channel: channel ?? 'stable' });
+      return true;
+    } finally {
+      stop();
+    }
   }
 
   async restartApplication(): Promise<boolean> {

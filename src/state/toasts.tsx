@@ -77,7 +77,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         {toasts.map((item) => {
           const Icon = icons[item.variant];
           return (
-            <div key={item.id} className="toast glass-3">
+            <div key={item.id} className="toast glass-3 glass-fx">
               <Icon size={16} className={`shrink-0 ${iconColors[item.variant]}`} />
               <div className="min-w-0">
                 <div className="font-medium">{item.title}</div>

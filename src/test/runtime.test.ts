@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
     'TreeEnsembleClassifier with domain_version of 1',
   webgpuCreateCalls: [] as unknown[][],
   wasmCreateCalls: [] as unknown[][],
+  webgpuRunError: null as string | null,
   lastFeed: null as Record<string, { build?: string }> | null,
   manifest: null as unknown as Manifest,
   manifests: {} as Record<string, Manifest>,
@@ -53,6 +54,9 @@ function makeMockOrt(build: 'wasm' | 'webgpu') {
       inputNames: ['float_input'],
       outputNames: ['label', 'probabilities'],
       run: async (feeds: Record<string, Tensor>) => {
+        if (build === 'webgpu' && h.webgpuRunError) {
+          throw new Error(h.webgpuRunError);
+        }
         h.lastFeed = feeds;
         return {
           label: { type: 'int64', dims: [1], data: [1] },
@@ -144,6 +148,22 @@ function installWebgpuAdapter(): void {
   });
 }
 
+/** WebGPU adapter that counts requestAdapter() calls — the probe
+ * caching regression needs to observe every adapter request. */
+let adapterRequests = 0;
+function installCountingWebgpuAdapter(): void {
+  adapterRequests = 0;
+  Object.defineProperty(navigator, 'gpu', {
+    configurable: true,
+    value: {
+      requestAdapter: async () => {
+        adapterRequests += 1;
+        return {};
+      },
+    },
+  });
+}
+
 const artifactBytes = new Uint8Array([0x08, 0x01, 0x12, 0x04, 0x74, 0x65, 0x73, 0x74]);
 const artifactHash = createHash('sha256').update(artifactBytes).digest('hex');
 
@@ -213,6 +233,7 @@ describe('BrowserRuntimeProvider ONNX session hosting (TreeEnsembleClassifier re
     h.wasmCreateCalls.length = 0;
     h.lastFeed = null;
     h.webgpuSucceeds = false;
+    h.webgpuRunError = null;
     provider = new BrowserRuntimeProvider();
   });
 
@@ -260,6 +281,61 @@ describe('BrowserRuntimeProvider ONNX session hosting (TreeEnsembleClassifier re
     expect(h.wasmCreateCalls).toHaveLength(1);
     const result = await provider.runInference('demo', { size: 42 });
     expect(result.prediction.predicted_class).toBe(1);
+  });
+
+  it('probes the WebGPU adapter exactly once per provider lifetime (capabilities + model loads)', async () => {
+    installCountingWebgpuAdapter();
+    h.webgpuSucceeds = true;
+    // Capability refreshes and per-model session creation all share one
+    // requestAdapter() probe; re-probing per call was the source of
+    // repeated WebGPU provider-creation console noise.
+    await provider.capabilities();
+    await provider.capabilities();
+    await provider.loadModel('demo');
+    await provider.loadModel('demo');
+    await provider.capabilities();
+    expect(adapterRequests).toBe(1);
+  });
+
+  it('memoizes the capability report without re-probing or importing ORT', async () => {
+    installCountingWebgpuAdapter();
+    const first = await provider.capabilities();
+    const second = await provider.capabilities();
+    expect(second).toBe(first);
+    expect(adapterRequests).toBe(1);
+    expect(first.inferenceNotes.join(' ')).toContain('onnxruntime-web');
+    expect(first.inferenceNotes.join(' ')).toContain('loads on first model session');
+  });
+
+  it('never re-attempts the doomed WebGPU hosting for a model the JSEP build rejected', async () => {
+    installWebgpuAdapter();
+    h.webgpuSucceeds = false; // JSEP build cannot host this model
+    await provider.loadModel('demo');
+    expect(h.webgpuCreateCalls).toHaveLength(1);
+    // LRU eviction + reload: the remembered rejection must route
+    // straight to WASM instead of re-failing (and re-logging) on WebGPU.
+    const internal = provider as unknown as {
+      sessions: Map<string, unknown>;
+    };
+    internal.sessions.delete('demo');
+    await provider.loadModel('demo');
+    expect(h.webgpuCreateCalls).toHaveLength(1);
+    expect(internal.sessions.get('demo')).toMatchObject({ backend: 'wasm' });
+  });
+
+  it('re-hosts a model on WASM and retries once when the WebGPU device is lost mid-inference', async () => {
+    installWebgpuAdapter();
+    h.webgpuSucceeds = true;
+    await provider.loadModel('demo');
+    h.webgpuRunError = 'GPUDevice has been lost (GPU device lost)';
+    const result = await provider.runInference('demo', { size: 42 });
+    expect(result.prediction.predicted_class).toBe(1);
+    // The retried batch runs on the WASM build's tensors.
+    expect(h.lastFeed?.float_input?.build).toBe('wasm');
+    const internal = provider as unknown as {
+      sessions: Map<string, unknown>;
+    };
+    expect(internal.sessions.get('demo')).toMatchObject({ backend: 'wasm' });
   });
 
   it('rejects an artifact whose sha256 does not match the manifest pin', async () => {
@@ -432,7 +508,7 @@ describe('BrowserRuntimeProvider regression coverage', () => {
     expect(h.lastFeed?.float_input?.build).toBe('wasm');
   });
 
-  it('reports an ONNX runtime initialization failure instead of pretending inference works', async () => {
+  it('surfaces an ONNX runtime initialization failure at model load while capabilities stay lazy', async () => {
     vi.resetModules();
     vi.doMock('onnxruntime-web/wasm', () => ({
       // The module loads, but initializing it (env access happens before the
@@ -449,10 +525,13 @@ describe('BrowserRuntimeProvider regression coverage', () => {
     }));
     const { BrowserRuntimeProvider: FreshProvider } = await import('../runtime/browser');
     const fresh = new FreshProvider();
+    // The ORT module now loads lazily (on first model session): a broken
+    // runtime surfaces at loadModel — the honest error path — while
+    // capabilities() no longer eagerly imports the multi-megabyte bundle.
     await expect(fresh.loadModel('demo')).rejects.toThrow(/could not be initialized/u);
     const capabilities = await fresh.capabilities();
-    expect(capabilities.inference).toBe(false);
-    expect(capabilities.inferenceNotes.join(' ')).toContain('failed to load');
+    expect(capabilities.inference).toBe(true);
+    expect(capabilities.inferenceNotes.join(' ')).toContain('loads on first model session');
   });
 });
 

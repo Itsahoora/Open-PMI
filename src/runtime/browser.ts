@@ -39,13 +39,19 @@ import {
   summarizeBinary,
   type RawTensorLike,
 } from './models';
-import { RuntimeError, type ImportPayload, type RuntimeProvider, type TrainingEvent, type UpdateCheckResult } from './types';
+import { RuntimeError, type ImportPayload, type RuntimeProvider, type TrainingEvent, type UpdateChannel, type UpdateCheckResult } from './types';
 import { publicAsset } from './public-asset';
 import { versionInfo } from '../pwa/version';
 
 const BUILTIN_MODELS = ['titanic', 'diabetes', 'iris-setosa', 'wine-class'] as const;
 const MAX_RESIDENT_SESSIONS = 4;
 const EXPERIMENTS_KEY = 'open-pmi-polar-experiments';
+
+/** Version of the bundled `onnxruntime-web` dependency. Kept in sync by
+ * `src/test/ort-version.test.ts` (fails CI on drift). Read statically so
+ * capability reporting never has to import the multi-megabyte runtime —
+ * the ORT module now loads when the first model session is created. */
+const ORT_WEB_VERSION = '1.31.1';
 
 /* ------------------------------------------------------------------ */
 /* IndexedDB model store                                              */
@@ -166,6 +172,14 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
   private loading = new Map<string, Promise<RegistryEntry>>();
   /** Last reason a session could not be hosted on the WebGPU build (diagnostics). */
   private webgpuRejection: string | null = null;
+  /** Models the WebGPU (JSEP) build demonstrably cannot host — never re-probed. */
+  private jsepRejected = new Set<string>();
+  /** Single in-flight `requestAdapter()` probe for the provider lifetime. */
+  private webgpuProbe: Promise<boolean> | null = null;
+  /** Memoized capability report — one probe, no repeated ORT probing. */
+  private capabilitiesCache: Promise<RuntimeCapabilities> | null = null;
+  /** Resolved model artifacts/manifests, so inference never refetches them. */
+  private storedCache = new Map<string, Promise<StoredModel>>();
   private sessions = new Map<string, ResidentSession>();
   private lruCounter = 0;
   private listeners = new Set<(event: TrainingEvent) => void>();
@@ -173,21 +187,30 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
   private jobOrder: string[] = [];
   private worker: Worker | null = null;
   private webgpu: boolean | null = null;
-  private cachedDiagnostics: DiagnosticsReport | null = null;
 
   /* ---------------- capabilities ---------------- */
 
   async capabilities(): Promise<RuntimeCapabilities> {
-    this.webgpu = await this.probeWebgpu();
-    const notes: string[] = [];
-    let inference = true;
-    try {
-      const ort = await this.ort();
-      notes.push(`onnxruntime-web ${ort.env.versions.web ?? ''}`.trim());
-    } catch (error) {
-      inference = false;
-      notes.push(`ONNX Runtime Web failed to load: ${error}`);
+    // Capabilities are immutable for a provider instance (the underlying
+    // browser API set cannot appear mid-session); the report is computed
+    // once and reused. The WebGPU probe inside is likewise cached.
+    if (!this.capabilitiesCache) {
+      this.capabilitiesCache = this.computeCapabilities().catch((error: unknown) => {
+        this.capabilitiesCache = null;
+        throw error;
+      });
     }
+    return this.capabilitiesCache;
+  }
+
+  private async computeCapabilities(): Promise<RuntimeCapabilities> {
+    this.webgpu = await this.probeWebgpu();
+    const notes: string[] = [
+      // Reported from the pinned dependency version without importing
+      // the runtime: the ORT Web bundles (JS + ~15–30 MB of WASM) load
+      // when the first model session is created, not at capability time.
+      `onnxruntime-web ${ORT_WEB_VERSION} (loads on first model session)`,
+    ];
     if (this.webgpu) {
       notes.push('WebGPU adapter available; models run on WebGPU when their operators allow it, otherwise on the WASM build');
     } else {
@@ -196,7 +219,7 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
 
     return {
       runtime: 'browser',
-      inference,
+      inference: true,
       inferenceBackend: this.webgpu ? 'ONNX Runtime Web (WebGPU with WASM fallback)' : 'ONNX Runtime Web (WASM)',
       inferenceNotes: notes,
       nativeTraining: false,
@@ -212,15 +235,29 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
   /** True only when a real WebGPU adapter responds — `navigator.gpu`
    * existing is not sufficient: headless and driverless environments
    * return null from requestAdapter(), and the WebGPU execution
-   * provider can stall instead of falling back. */
+   * provider can stall instead of falling back.
+   *
+   * The probe is cached: `requestAdapter()` is called exactly once per
+   * provider instance (it was previously re-issued per model load and
+   * per capability refresh). Invalidated only when a WebGPU session
+   * later fails in a way that indicates the adapter or device is gone. */
   private async probeWebgpu(): Promise<boolean> {
-    if (typeof navigator === 'undefined' || !('gpu' in navigator)) return false;
-    try {
-      const adapter = await (navigator as Navigator & { gpu: { requestAdapter(): Promise<unknown> } }).gpu.requestAdapter();
-      return adapter != null;
-    } catch {
-      return false;
+    if (!this.webgpuProbe) {
+      this.webgpuProbe = this.probeWebgpuOnce().catch(() => false);
     }
+    return this.webgpuProbe;
+  }
+
+  private async probeWebgpuOnce(): Promise<boolean> {
+    if (typeof navigator === 'undefined' || !('gpu' in navigator)) return false;
+    const adapter = await (navigator as Navigator & { gpu: { requestAdapter(): Promise<unknown> } }).gpu.requestAdapter();
+    return adapter != null;
+  }
+
+  /** Error text that indicates the adapter/device vanished mid-session. */
+  private looksLikeDeviceLoss(error: unknown): boolean {
+    const text = error instanceof Error ? `${error.message} ${error.name}` : String(error);
+    return /device[\s_-]*(lost|loss)|adapter[\s_-]*(removed|lost)|WebGPU.*(lost|invalid)/i.test(text);
   }
 
   /* ---------------- registry ---------------- */
@@ -280,6 +317,22 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
   }
 
   private async storedOrBuiltin(id: string): Promise<StoredModel> {
+    // Resolved artifacts are cached for the provider's lifetime: without
+    // this, every inference call re-fetched the full model artifact and
+    // re-parsed it (a 5 MB download per slider tick in Model Studio).
+    // Invalidated whenever a model is written (import / in-browser
+    // training) so a new artifact is picked up.
+    const cached = this.storedCache.get(id);
+    if (cached) return cached;
+    const load = this.fetchStoredModel(id).catch((error: unknown) => {
+      this.storedCache.delete(id);
+      throw error;
+    });
+    this.storedCache.set(id, load);
+    return load;
+  }
+
+  private async fetchStoredModel(id: string): Promise<StoredModel> {
     const stored = await idbGet<StoredModel>('models', id);
     if (stored) return stored;
     const manifestResponse = await fetch(publicAsset(`models/${id}/manifest.json`));
@@ -370,7 +423,7 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
             );
           }
         }
-        this.remember(modelId, await this.createOnnxSession(stored.artifact));
+        this.remember(modelId, await this.createOnnxSession(modelId, stored.artifact));
       } else {
         // Polar LR artifacts are evaluated directly from the weights JSON.
         this.remember(modelId, { kind: 'polar-lr', artifact: stored.artifact });
@@ -389,9 +442,14 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
    * as a hard “Loading failed”). On that failure the model transparently
    * loads on the pure WASM build — which has the full operator set — and
    * the reason is recorded for the diagnostics panel, not swallowed.
+   *
+   * The rejection is remembered per model: a model the JSEP build cannot
+   * host is never re-probed on WebGPU (reloading it from the registry or
+   * LRU eviction no longer retriggers the doomed attempt and its console
+   * error). Only a provider restart (page reload) resets the decision.
    */
-  private async createOnnxSession(artifact: ArrayBuffer): Promise<Omit<ResidentSession, 'lru'>> {
-    if (await this.probeWebgpu()) {
+  private async createOnnxSession(modelId: string, artifact: ArrayBuffer): Promise<Omit<ResidentSession, 'lru'>> {
+    if (!this.jsepRejected.has(modelId) && (await this.probeWebgpu())) {
       try {
         const ort = await this.ortModuleFor('webgpu');
         const session = await ort.InferenceSession.create(artifact, {
@@ -400,9 +458,20 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
         this.webgpuRejection = null;
         return { kind: 'onnx', session, ort, backend: 'webgpu' };
       } catch (error) {
+        this.jsepRejected.add(modelId);
         this.webgpuRejection =
           'the WebGPU (JSEP) build cannot host this model — it is compiled without some ' +
           `operator sets (notably ai.onnx.ml): ${error instanceof Error ? error.message : String(error)}`;
+        // If the adapter/device itself is gone (driver reset, GPU lost),
+        // the cached probe is stale: clear it so a later page interaction
+        // can re-evaluate (and fall back cleanly) instead of trusting a
+        // dead adapter.
+        if (this.looksLikeDeviceLoss(error)) {
+          this.webgpuProbe = null;
+          this.webgpuRejection = `WebGPU adapter/device was lost during session creation: ${
+            error instanceof Error ? error.message : String(error)
+          }`;
+        }
       }
     }
     const ort = await this.ortModuleFor('wasm');
@@ -581,10 +650,33 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
     const tensor = new ort.Tensor('float32', flat, [features.length, width]);
     const sessionInstance = session.session as import('onnxruntime-web').InferenceSession;
     const inputName = sessionInstance.inputNames?.[0] ?? 'float_input';
-    const results = await sessionInstance.run({ [inputName]: tensor });
+
+    let results: Record<string, unknown>;
+    try {
+      results = (await sessionInstance.run({ [inputName]: tensor })) as Record<string, unknown>;
+    } catch (error) {
+      // A live WebGPU session whose device vanished mid-run (driver
+      // reset, GPU sleep): transparently re-host THIS model on the WASM
+      // build and retry the batch exactly once. The device loss is
+      // recorded for diagnostics; a second failure propagates.
+      if (session.backend === 'webgpu' && this.looksLikeDeviceLoss(error)) {
+        this.jsepRejected.add(manifest.id);
+        this.webgpuProbe = null;
+        this.webgpuRejection = `WebGPU device was lost during inference; the model was re-hosted on the WASM build (${
+          error instanceof Error ? error.message : String(error)
+        })`;
+        this.sessions.delete(manifest.id);
+        await this.loadModel(manifest.id);
+        const rebuilt = this.sessions.get(manifest.id);
+        if (rebuilt && rebuilt.kind === 'onnx' && rebuilt.backend === 'wasm') {
+          return this.predictRows(manifest, rebuilt, inputRows);
+        }
+      }
+      throw error;
+    }
     const tensors: RawTensorLike[] = [];
     for (const key of Object.keys(results)) {
-      const output = results[key];
+      const output = results[key] as { type: string; dims?: number[]; data?: unknown };
       if (output.type === 'float32') {
         tensors.push({
           shape: output.dims as number[],
@@ -760,6 +852,7 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
     };
     await idbPut('models', stored);
     this.sessions.delete(manifest.id);
+    this.storedCache.delete(manifest.id);
     await this.recordExperimentForImport(manifest, preview.computed_sha256 ?? null);
     return {
       model_id: manifest.id,
@@ -1005,6 +1098,8 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
     };
     await idbPut('models', stored);
     this.sessions.delete(modelId);
+    this.storedCache.delete(modelId);
+    this.jsepRejected.delete(modelId);
 
     job.status = 'succeeded';
     job.progress_percent = 100;
@@ -1134,7 +1229,13 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
       platform: typeof navigator !== 'undefined' ? navigator.platform || 'unknown' : 'unknown',
       arch: 'wasm',
       onnx_runtime: {
-        available: registry.length > 0 || (await this.ort().then(() => true).catch(() => false)),
+        // Honest availability: a session was already created, or the ORT
+        // module actually imports here (this is the diagnostics page —
+        // the one place a deliberate load probe is appropriate).
+        available:
+          this.ortWasmModule !== null ||
+          this.ortWebgpuModule !== null ||
+          (await this.ort().then(() => true).catch(() => false)),
         status: this.webgpu
           ? this.webgpuRejection
             ? 'onnxruntime-web ready (WebGPU device; models needing ai.onnx.ml operators run on the WASM build)'
@@ -1177,13 +1278,14 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
       ),
       warnings: [],
     };
-    this.cachedDiagnostics = report;
     return report;
   }
 
   /* ---------------- updates ---------------- */
 
-  async checkApplicationUpdate(): Promise<UpdateCheckResult> {
+  // The web build has no release channels — the PWA shell update flow
+  // below is the whole story; the channel argument is ignored.
+  async checkApplicationUpdate(_channel?: UpdateChannel): Promise<UpdateCheckResult> {
     try {
       const response = await fetch(publicAsset('build-info.json'), { cache: 'no-store' });
       if (!response.ok) return { available: false };
@@ -1205,7 +1307,10 @@ export class BrowserRuntimeProvider implements RuntimeProvider {
     }
   }
 
-  async installApplicationUpdate(onProgress?: (fraction: number) => void): Promise<boolean> {
+  async installApplicationUpdate(
+    onProgress?: (fraction: number) => void,
+    _channel?: UpdateChannel,
+  ): Promise<boolean> {
     const registered = await navigator.serviceWorker?.getRegistration();
     const waiting = registered?.waiting;
     if (!waiting) return false;

@@ -34,6 +34,22 @@ const DT_CLAMP = 0.05;
 const DPR_CAP = 2;
 const SURFACE_RESCAN_DEBOUNCE = 250;
 const SPAWN_PER_FRAME = 3;
+/** When snow is off, preferences are polled on this cadence instead of
+ * a 60 Hz rAF wakeup (≈120× fewer wakeups for the disabled case). */
+const IDLE_POLL_MS = 500;
+
+/** Adaptive quality: pure function deciding the particle budget scale
+ * from the observed average frame interval. Sustained frames slower
+ * than 30 ms shed 15% of the budget (floor 30%); sustained frames
+ * faster than 20 ms win 10% back (ceiling 100%). The engine applies it
+ * to `computeBudget` so slow devices degrade gracefully — and recover —
+ * without touching any other subsystem. */
+export function nextBudgetScale(current: number, avgFrameMs: number | null): number {
+  if (avgFrameMs === null) return current;
+  if (avgFrameMs > 30 && current > 0.3) return Math.max(0.3, current - 0.15);
+  if (avgFrameMs < 20 && current < 1) return Math.min(1, current + 0.1);
+  return current;
+}
 
 export interface SnowEngineOptions {
   backCanvas: HTMLCanvasElement;
@@ -63,7 +79,12 @@ export class SnowEngine {
   private running = false;
   private idle = false;
   private rescanTimer: number | null = null;
+  private idleTimer: number | null = null;
   private observer: MutationObserver | null = null;
+  /** Rolling frame-interval samples feeding the adaptive budget. */
+  private frameSamples: number[] = [];
+  /** Current adaptive multiplier on the particle budget (0.3…1). */
+  private budgetScale = 1;
 
   constructor(options: SnowEngineOptions) {
     this.backCanvas = options.backCanvas;
@@ -93,6 +114,10 @@ export class SnowEngine {
   stop(): void {
     this.running = false;
     this.cancelFrame();
+    if (this.idleTimer !== null) {
+      window.clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
     window.removeEventListener('resize', this.onResize);
     document.removeEventListener('visibilitychange', this.onVisibility);
     if (this.rescanTimer !== null) {
@@ -131,7 +156,9 @@ export class SnowEngine {
     this.idle = false;
 
     this.ensureCanvasSize();
-    const budget = computeBudget(this.cssWidth, this.cssHeight, settings.level, settings.route);
+    const budget = Math.floor(
+      computeBudget(this.cssWidth, this.cssHeight, settings.level, settings.route) * this.budgetScale,
+    );
     updateWind(this.wind, safeDt, this.simulationTime * 1000, this.random);
 
     // Spawn toward the budget, a few flakes per frame (no bursts).
@@ -168,6 +195,16 @@ export class SnowEngine {
     return this.particles.length;
   }
 
+  /** Current adaptive budget multiplier (0.3…1) — exposed for tests. */
+  get loadScale(): number {
+    return this.budgetScale;
+  }
+
+  /** Apply one adaptive-budget decision (test seam). */
+  applyLoadDecision(avgFrameMs: number | null): void {
+    this.budgetScale = nextBudgetScale(this.budgetScale, avgFrameMs);
+  }
+
   surfaces(): RegistrySurface[] {
     return this.registry.list();
   }
@@ -199,8 +236,50 @@ export class SnowEngine {
     const dtMs = clamp(now - this.lastTime, 0, DT_CLAMP * 1000);
     this.lastTime = now;
     if (!document.hidden) this.advance(dtMs / 1000);
+    if (this.idle) {
+      // Snow disabled (preference or reduced motion): a 60 Hz loop that
+      // only re-reads a localStorage-backed preference is pure overhead.
+      // Park the loop on a slow timer; it wakes and resumes the moment
+      // the user re-enables snowfall.
+      this.rafId = null;
+      this.idleTimer = window.setTimeout(this.wakeFromIdle, IDLE_POLL_MS);
+      return;
+    }
+    // Only feed the adaptive budget while actually simulating — frame
+    // cost with snow off is not snow's to shed.
+    this.recordFrameLoad(dtMs);
     this.scheduleFrame();
   };
+
+  private wakeFromIdle = (): void => {
+    this.idleTimer = null;
+    if (!this.running) return;
+    const settings = this.getSettings();
+    if (settings.level !== 'off' && !settings.reducedMotion) {
+      this.idle = false;
+      this.lastTime = 0;
+      this.scheduleFrame();
+    } else {
+      this.idleTimer = window.setTimeout(this.wakeFromIdle, IDLE_POLL_MS);
+    }
+  };
+
+  /** Rolling average of the last 60 frame intervals → budget decision.
+   * Decisions are taken on a full window only, so a single long frame
+   * (route change, chart mount) never sheds particles. */
+  private recordFrameLoad(dtMs: number): void {
+    const samples = this.frameSamples;
+    samples.push(dtMs);
+    if (samples.length > 60) samples.shift();
+    if (samples.length < 60) return;
+    const avg = samples.reduce((total, value) => total + value, 0) / samples.length;
+    const before = this.budgetScale;
+    this.budgetScale = nextBudgetScale(this.budgetScale, avg);
+    if (this.budgetScale !== before) {
+      // Fresh window after every decision — hysteresis, not oscillation.
+      this.frameSamples.length = 0;
+    }
+  }
 
   private onVisibility = (): void => {
     // The frame handler checks document.hidden, so a hidden tab stops

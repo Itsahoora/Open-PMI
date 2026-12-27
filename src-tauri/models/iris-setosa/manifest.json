@@ -7,7 +7,7 @@
   "author": "Open-PMI training pipeline",
   "framework": {
     "name": "scikit-learn",
-    "version": "1.10.0"
+    "version": "1.9.1"
   },
   "format": "onnx",
   "task": "binary_classification",
@@ -122,7 +122,7 @@
   },
   "artifact": {
     "path": "model.onnx",
-    "sha256": "d1e9d72897254787cead088dfa428ce5b36d3ec07915a1482fd8bee09b051fdb",
+    "sha256": "d44493743e98730e197c72ea525a63aa997dd7b1d5e831b1b95ecf89ca0e21e0",
     "size_bytes": 18596
   },
   "runtime": {
@@ -147,5 +147,5 @@
   },
   "limitations": "Educational benchmark trained on a small public dataset; not suitable for consequential decisions.",
   "disclaimer": null,
-  "training_date": "2026-12-18T21:19:46.479970+00:00"
+  "training_date": "2026-12-25T12:09:10.292386Z"
 }

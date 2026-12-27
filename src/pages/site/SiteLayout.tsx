@@ -43,7 +43,7 @@ export function SiteLayout() {
       <div className="px-[clamp(1.2rem,5vw,4rem)] pt-6">
         <div className="max-w-[1120px] mx-auto">
           <img
-            src={publicAsset('images/polar-observatory-banner.svg')}
+            src={publicAsset('images/polar-observatory-banner.png')}
             alt="Open-PMI Polar Observatory — A Next-Generation Machine Learning Research Environment"
             width={1983}
             height={793}

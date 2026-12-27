@@ -40,22 +40,150 @@ Configuration:
   newest installed platform level — Tauri documents the generated files as
   user-editable.
 
+## CI release builds (automated)
+
+Both release channels build and publish an Android APK automatically —
+there is one Android job in the shared reusable pipeline
+([`release-build.yml`](../.github/workflows/release-build.yml)), fed by the
+two channel orchestrators, so the logic is never duplicated:
+
+| Channel | Trigger | APK asset | Attached to |
+| ------- | ------- | --------- | ----------- |
+| **Stable** | push to `main` / `v*` tags (`release.yml`) | `Open-PMI-android-stable.apk` | the stable GitHub Release (`vX.Y.Z-build.N` or manual `vX.Y.Z`) |
+| **Development** | push to `dev` (`release-dev.yml`) | `Open-PMI-android-dev.apk` | the GitHub **prerelease** (`vX.Y.Z-dev.N`) |
+
+Users download the APK from
+[github.com/Itsahoora/Open-PMI/releases](https://github.com/Itsahoora/Open-PMI/releases):
+the newest non-prerelease carries the stable APK; any `-dev.N` prerelease
+carries the development APK. The publication gate refuses to publish any
+release without its APK (see
+[RELEASE-CHANNELS.md](RELEASE-CHANNELS.md#publication-gate-all-channels)).
+
+### Toolchain (derived from the repository's pins, not guessed)
+
+The `@tauri-apps/cli` version locked in `package-lock.json` (2.12.6)
+generates a Gradle project pinned to Gradle **9.6.1**, Android Gradle
+Plugin **9.3.1**, Kotlin **2.2.10**, `compileSdk`/`targetSdk` **37**.
+Because API 37 uses the SDK's minor-version package scheme, the platform
+package the CI installs is literally `platforms;android-37.0` (plain
+`android-37` does not exist in the SDK repository). AGP 9.3.1 resolves the
+integer `compileSdk = 37` to the `.0` platform. The runner also provides
+JDK 17 (temurin), build-tools (for `aapt`, `zipalign`, `apksigner`), the
+NDK via `ANDROID_NDK_LATEST_HOME` (mapped to `NDK_HOME`, which the Tauri
+CLI requires), and the `aarch64-linux-android` Rust target. The job trains
+the baseline models first — they are bundled as APK resources, exactly as
+in the desktop installers.
+
+### APK validation
+
+Every APK is validated twice by `scripts/verify-apk.py`:
+
+1. **build time** (`validate`): valid ZIP archive (every entry
+   CRC-checked), the `AndroidManifest.xml`/`classes.dex`/`resources.arsc`
+   entries, `lib/arm64-v8a/` native libraries, `aapt dump badging` package
+   id (`com.minilab.mini`), `versionName` (must equal `package.json`),
+   `versionCode`, minSdk 24, native ABI `arm64-v8a`, debug/consistency of
+   the declared variant, and `apksigner verify`. The verified facts are
+   written to an `apk-metadata.json` sidecar (including the SHA-256).
+2. **publish time** (`gate`): the exact bytes are re-CRC-checked and
+   cross-checked against the sidecar's SHA-256, the channel, the package
+   id and the version implied by the release tag — an APK can never be
+   attached to the other channel's release or to a tag it was not built
+   for.
+
+### Signing status (honest)
+
+**No signing is configured in this repository** — no keystore is committed
+(secrets never belong in git) and the generated Gradle project has no
+release signing config. The pipeline therefore produces, by explicit
+decision:
+
+- **Debug APK** (default): signed by Gradle's generated debug keystore on
+  the build runner. It **is** installable (enable "install unknown apps"),
+  but it is a **debug build: debuggable, not production-signed**, and every
+  CI run signs with a fresh key, so Android will refuse in-place upgrades
+  between two CI builds (uninstall, then install). This is documented, not
+  hidden — the build job emits a warning annotation and the release gate
+  prints one for stable releases.
+- **Release APK** (opt-in): when the repository defines **all four**
+  secrets — `ANDROID_KEYSTORE_BASE64` (the keystore, base64),
+  `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+  `ANDROID_KEY_PASSWORD` — the pipeline builds the release variant,
+  `zipalign`s it and signs it with `apksigner` using the real keystore
+  (credentials flow through environment variables, never the command
+  line). Partially configured secrets fail the build loudly instead of
+  silently downgrading a stable release to a debug APK.
+
+To create a keystore for the release path:
+
+```bash
+keytool -genkey -v -keystore open-pmi-release.keystore \
+  -alias open-pmi -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 open-pmi-release.keystore   # -> ANDROID_KEYSTORE_BASE64 secret
+```
+
+Once configured, keep the keystore backed up: losing it means users must
+uninstall/reinstall to upgrade (Android validates update signatures).
+
+### Permissions and secrets (GitHub Actions)
+
+The reusable release pipeline needs `contents: write` (it creates the draft
+release and uploads assets); GitHub never lets a reusable workflow elevate
+beyond what its caller grants, so both channel orchestrators declare
+`permissions: contents: write` at workflow level and pass `secrets:
+inherit`. Ordinary CI (`ci.yml`) stays on `contents: read`. No personal
+access token is used anywhere — the built-in `GITHUB_TOKEN` is sufficient.
+`scripts/verify-workflows.py` re-checks this contract offline in CI on
+every push, so the "nested job is requesting contents: write but is only
+allowed contents: read" class of invalid-workflow failure cannot silently
+return.
+
+### Troubleshooting CI Android builds
+
+| Symptom | Cause / fix |
+| ------- | ----------- |
+| `Have you installed the NDK? ... NDK_HOME isn't set` | The runner image must export `NDK_HOME` (GitHub's does via `ANDROID_NDK_LATEST_HOME`; a self-hosted substitute must set it) |
+| `Failed to find package 'platforms;android-37'` | The package is `platforms;android-37.0` — API 37+ uses the minor-version scheme |
+| `does not provide the required capabilities: [JAVA_COMPILER]` | A JRE is not enough; the job needs a full JDK (temurin 17) to compile the generated `buildSrc` |
+| `aapt not found` | Install/locate Android build-tools; the job picks the newest `$ANDROID_HOME/build-tools/*` |
+| `no debug APK was produced` | `tauri android build` failed earlier in the log — the finalize step prints the output tree to pinpoint it |
+| Android build failed, desktop artifacts fine | Expected policy: the publish gate blocks the release (draft stays), ordinary CI in `ci.yml` is unaffected; re-run the android job |
+| Users cannot upgrade over an old install | Debug-keystore signing changes every run — configure the four signing secrets for a stable identity |
+
 ## Verification status (honest)
 
 ### Verified in this repository's automated suite
 
-- TypeScript strict check, 80/80 Vitest tests, production build + PWA shell
-  (42 files precached, versioned `open-pmi-shell-3.0.0-*`).
+- TypeScript strict check, 97/97 Vitest tests, production build + PWA shell.
 - `open-pmi-core` Rust crate: 71/71 `cargo test`, `clippy -D warnings` clean,
   `rustfmt` clean (Linux host toolchain).
 - Manifest validation 4/4; inference replay 4/4 models; training lifecycle
-  (including tampered-staging rejection); 24 offline Python tests.
+  (including tampered-staging rejection); offline Python tests (now
+  including 18 tests for the APK gate itself, `python/tests/test_verify_apk.py`).
 - In-browser structural QA of the exact mobile layout (390×844): bottom nav
   renders with 5 destinations, the desktop rail hides, no horizontal
   overflow, zero console errors across 11 routes — executed against the
   production `dist/` build with Chromium.
 - Cargo manifest resolution of the full Android-gated dependency graph
   (`cargo metadata` on the restructured `src-tauri` crate).
+
+### Verified locally while building the release pipeline
+
+- `npx tauri android init --ci` (tauri-cli 2.12.6, the `package-lock.json`
+  pin) runs headlessly against a real SDK/NDK/JDK and generates exactly the
+  Gradle project this pipeline documents: Gradle 9.6.1, AGP 9.3.1, Kotlin
+  2.2.10, `compileSdk`/`targetSdk` 37, `minSdk` 24.
+- AGP 9.3.1 resolves the integer `compileSdk = 37` against
+  `platforms;android-37.0` (task-graph resolution for
+  `:app:assembleUniversalDebug` succeeded with Gradle 9.6.1 on JDK 17).
+- `scripts/verify-apk.py` validate+gate against the **real** 2.0.0
+  reference APK with the **real** `aapt`/`apksigner` from Android
+  build-tools: package `com.minilab.mini`, `versionName 2.0.0`,
+  `versionCode 2000000`, `native-code: arm64-v8a`, debuggable,
+  signature-verified (Android Debug cert).
+- `scripts/verify-workflows.py` reproduces the original permissions
+  failure when pointed at the pre-fix workflow files (regression net) and
+  passes on the fixed tree.
 
 ### Verified in the delivered 2.0.0 reference APK (the same structure)
 
@@ -66,11 +194,17 @@ bundled, installed and launched on-device by the maintainer. The 3.0 source
 keeps that structure byte-for-byte in intent (same entry point, same gating,
 same capability split).
 
-### Not verified here
+### Not verified here (CI proves these)
 
-- **No on-device 3.0 APK was built in this recovery environment** (no Android
-  SDK/NDK present). Build it with the commands above on a normal dev machine.
+- **The full 3.0 cargo-aarch64 + Gradle APK compile** was not executed in
+  this recovery sandbox (disk budget could not hold the NDK + Gradle + cargo
+  target together). It runs on GitHub's `ubuntu-latest` runner in the
+  release pipeline's `android` job, which follows the same setup Tauri's
+  own CI uses (`NDK_HOME=$ANDROID_NDK_LATEST_HOME`, preinstalled SDK,
+  `tauri android init` + `tauri android build`). The first push to `main`
+  or `dev` after this change is the end-to-end proof; every earlier link
+  in the chain was verified locally as listed above.
 - On-device back-button behavior, keyboard overlap and snow performance on
   real hardware remain to be confirmed via `adb install`.
-- Release builds require your keystore; the delivered 2.0 artifact is a debug
-  APK.
+- Release-signed builds require the repository's keystore secrets; until
+  they are configured, the published APK is the documented debug build.

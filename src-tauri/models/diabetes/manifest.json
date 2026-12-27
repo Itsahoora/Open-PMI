@@ -7,7 +7,7 @@
   "author": "Open-PMI training pipeline",
   "framework": {
     "name": "scikit-learn",
-    "version": "1.10.0"
+    "version": "1.9.1"
   },
   "format": "onnx",
   "task": "binary_classification",
@@ -252,7 +252,7 @@
   },
   "artifact": {
     "path": "model.onnx",
-    "sha256": "3cbb89fd2f6d3dd12c62a0bfac87b03e12587fbd20b74a57728652c571e15729",
+    "sha256": "9cbbba56defc5cf2094fbf9510ab7420ca7e1c2ef403556c980bb42b1df31dcb",
     "size_bytes": 423335
   },
   "runtime": {
@@ -277,5 +277,5 @@
   },
   "limitations": "Trained on a small 1990s clinical dataset with strong class imbalance and missing-value codes; unsuitable for any real medical decision.",
   "disclaimer": "This model is for educational purposes only. It is not a medical diagnostic tool and must not be used for clinical decision-making. Consult a healthcare professional for medical advice.",
-  "training_date": "2026-12-18T21:17:34.724657Z"
+  "training_date": "2026-12-25T12:09:07.377399Z"
 }

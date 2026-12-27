@@ -320,6 +320,7 @@ function ImportDialog({
   return (
     <div
       className="palette-backdrop"
+      data-state="open"
       role="dialog"
       aria-modal="true"
       aria-label={t('import.title')}
@@ -327,7 +328,7 @@ function ImportDialog({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="glass-3 w-[min(680px,94vw)] max-h-[86vh] overflow-y-auto">
+      <div className="glass-3 glass-fx w-[min(680px,94vw)] max-h-[86vh] overflow-y-auto dialog-enter">
         <div className="flex items-center justify-between px-5 py-4 border-b border-polar-border/20">
           <div>
             <h2 className="section-title">{t('import.title')}</h2>
