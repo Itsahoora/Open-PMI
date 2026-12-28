@@ -78,7 +78,7 @@ jobs:
           npm run build
       - name: PWA asset pipeline verification
         run: node scripts/verify-pwa.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: web-app
           path: dist
@@ -411,7 +411,7 @@ jobs:
             --apksigner "${BT}/apksigner" \
             --metadata-out apk-metadata.json
       - name: Upload the APK and its verified metadata
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-apk-${{ steps.channel.outputs.suffix }}
           path: |
@@ -436,7 +436,7 @@ jobs:
       # (Python 3 stdlib only — present on every macOS runner).
       - uses: actions/checkout@v7
       - name: Download the validated Android APK
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: android-apk-${{ inputs.channel == 'development' && 'dev' || 'stable' }}
           path: android

@@ -25,7 +25,8 @@ Checks:
    publication should use `secrets: inherit` (the built-in
    GITHUB_TOKEN flows through it; explicit PATs are never needed).
 5. Release pipeline invariants — the publish gate must depend on the
-   android job, and the completeness gate must expect the APK.
+   web, desktop and android jobs, and the completeness gate must expect
+   the APK.
 6. Stable release tag filter — release.yml must trigger on vX.Y.Z and
    vX.Y.Z-build.N tag pushes (the December 2026 audit regression: the
    bare `!*-*` filter excluded the documented CI stable format), never
@@ -254,8 +255,15 @@ def main() -> int:
         jobs = release_build.get("jobs") or {}
         publish = jobs.get("publish") or {}
         needs = publish.get("needs") or []
-        if "android" not in needs:
-            violations.fail("release-build.yml: the publish job must gate on the android job")
+        # `needs` may be a single job name (string) or a list — normalize.
+        if isinstance(needs, str):
+            needs = [needs]
+        missing = [job for job in ("web", "desktop", "android") if job not in needs]
+        if missing:
+            violations.fail(
+                "release-build.yml: the publish job must gate on web, desktop and "
+                f"android — missing: {', '.join(missing)}"
+            )
         else:
             violations.ok("release-build.yml: publish gates on [web, desktop, android]")
         android = jobs.get("android") or {}
