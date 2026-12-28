@@ -27,9 +27,13 @@ The pipeline itself lives in one reusable workflow,
 [`release-build.yml`](../.github/workflows/release-build.yml); the two
 channel orchestrators are thin:
 
-* **Stable** — `release.yml`, triggered by pushes to `main` and `v*`
-  tags. Tags: `vX.Y.Z` (manual) or `vX.Y.Z-build.N` (CI). Published as a
-  normal release, `make_latest=true`.
+* **Stable** — `release.yml`, triggered by pushes of version tags —
+  never by ordinary pushes to `main`. Both stable tag forms are valid:
+  `vX.Y.Z` (manual) and `vX.Y.Z-build.N` (CI build suffix). The trigger
+  is an ordered pattern list (`v*`, `!*-*`, `v*-build.*` — the last
+  matching pattern wins), so development (`vX.Y.Z-dev.N`) and every
+  other prerelease tag (`rc`, `beta`, …) is excluded from the stable
+  workflow. Published as a normal release, `make_latest=true`.
 * **Development** — `release-dev.yml`, triggered by pushes to `dev`.
   Tags: `vX.Y.Z-dev.N`. Published as a GitHub **prerelease**,
   `make_latest=false`.
@@ -38,10 +42,14 @@ Both channels build the full artifact set — desktop installers **and**
 the Android APK (`Open-PMI-android-stable.apk` /
 `Open-PMI-android-dev.apk`, see [ANDROID.md](ANDROID.md#ci-release-builds-automated)).
 The channels can never collide: disjoint tag namespaces, and a dev
-release is a prerelease that never becomes `/releases/latest`. Both
-orphan nothing — a `concurrency` group per channel keeps duplicate runs
-from racing, and the publication gate (below) keeps a partially built
-release permanently in draft until it is complete.
+release is a prerelease that never becomes `/releases/latest`. The
+development orchestrator serializes its runs through a `concurrency`
+group (`cancel-in-progress: false` — a queued push waits for the
+previous release to finish instead of racing it); the stable workflow
+declares no concurrency group, and relies on its tag-only trigger: each
+run is cut from a distinct version tag. The publication gate (below)
+keeps a partially built release permanently in draft until it is
+complete.
 
 ### Workflow permissions
 
@@ -115,6 +123,26 @@ and native architecture, never a specific host. Do not "work around"
 capacity by cross-compiling ARM64 on an Intel runner — the
 architecture gate exists precisely to make that kind of silent
 substitution impossible.
+
+### Recovering a deleted draft release
+
+The draft release is created by the `desktop` jobs (tauri-action); the
+`publish` job only verifies and publishes what already exists on it.
+If someone deletes the draft release under a tag:
+
+* re-running **only** the `publish` job cannot recover it — `publish`
+  never builds or uploads desktop installers, so the completeness gate
+  has nothing to verify and fails again with the same
+  *"draft release was not found"* error;
+* re-run the **full** release workflow instead: the `desktop` jobs
+  re-create the draft release for the tag and upload their installers,
+  the `android` job re-attaches its APK, and the publish gate re-runs
+  against the complete artifact set.
+
+Deleting an already-published release needs the same full re-run: the
+workflow re-creates the draft and publishes it, but the original
+release's publish date and any manual notes are lost — prefer re-running
+jobs over deleting releases.
 
 ## Desktop update channels (in-app)
 

@@ -460,6 +460,13 @@ jobs:
           if [ -z "${RELEASE_ID}" ] || [ "${RELEASE_ID}" = "null" ] ||
              [[ ! "${RELEASE_ID}" =~ ^[0-9]+$ ]]; then
             echo "::error::Draft release for ${RELEASE_TAG} was not found"
+            echo "Re-running ONLY this publish job cannot recover a deleted draft:"
+            echo "publish verifies and publishes what the desktop jobs uploaded —"
+            echo "it never builds or uploads desktop installers itself, so the"
+            echo "completeness gate would have nothing to verify."
+            echo "Re-run the FULL release workflow instead: the desktop jobs"
+            echo "recreate the draft release for ${RELEASE_TAG} and upload their"
+            echo "installers, then this gate re-runs against the complete set."
             exit 1
           fi
 

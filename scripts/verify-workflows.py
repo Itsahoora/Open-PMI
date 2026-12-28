@@ -26,6 +26,12 @@ Checks:
    GITHUB_TOKEN flows through it; explicit PATs are never needed).
 5. Release pipeline invariants — the publish gate must depend on the
    android job, and the completeness gate must expect the APK.
+6. Stable release tag filter — release.yml must trigger on vX.Y.Z and
+   vX.Y.Z-build.N tag pushes (the December 2026 audit regression: the
+   bare `!*-*` filter excluded the documented CI stable format), never
+   on development (vX.Y.Z-dev.N), other prerelease tags (rc, beta, …)
+   or ordinary branch pushes. Evaluated with fnmatch under GitHub's
+   ordered-pattern semantics (the last matching pattern wins).
 
 Exit status: 0 = contract holds, 1 = any violation (each printed as a
 GitHub Actions `::error::` annotation).
@@ -35,6 +41,7 @@ Usage: python3 scripts/verify-workflows.py [repo-root]
 
 from __future__ import annotations
 
+import fnmatch
 import re
 import sys
 from pathlib import Path
@@ -122,6 +129,48 @@ def callee_job_permissions(workflow: dict) -> dict[str, dict]:
             continue
         result[name] = effective_grant(normalize_permissions(job.get("permissions")), workflow_level)
     return result
+
+
+# Regression cases for the stable tag filter (December 2026 audit): the
+# stable workflow triggers on plain and CI-build version tags, never on
+# development or other prerelease tags.
+STABLE_TAG_CASES: tuple[tuple[str, bool], ...] = (
+    ("v3.0.0", True),
+    ("v3.0.0-build.12", True),
+    ("v3.0.0-dev.12", False),
+    ("v3.0.0-rc.1", False),
+)
+
+
+def tag_triggers(tag: str, patterns) -> bool:
+    """GitHub's ordered tag-filter semantics, evaluated with fnmatch.
+
+    Patterns are evaluated in order and the LAST matching pattern
+    decides; a `!` prefix makes it an exclusion. This mirrors the
+    documented filter rule — a negative pattern after a positive one
+    excludes the ref, a positive pattern after a negative one
+    re-includes it. fnmatchcase keeps matching case-sensitive on every
+    platform (Git tag names are; plain fnmatch folds case on
+    Windows/macOS) — and for slash-free tags like these, fnmatch's `*`
+    behaves exactly like GitHub's.
+    """
+    verdict = False
+    for pattern in patterns or []:
+        pattern = str(pattern)
+        negative = pattern.startswith("!")
+        needle = pattern[1:] if negative else pattern
+        if fnmatch.fnmatchcase(tag, needle):
+            verdict = not negative
+    return verdict
+
+
+def workflow_on_block(workflow: dict) -> dict:
+    """The `on:` trigger block (YAML parses a bare `on:` key as True)."""
+    for key in (True, "on"):
+        block = workflow.get(key)
+        if isinstance(block, dict):
+            return block
+    return {}
 
 
 def main() -> int:
@@ -232,6 +281,36 @@ def main() -> int:
                 violations.fail(f"{name} must declare workflow-level permissions.contents: write")
             else:
                 violations.ok(f"{name} grants contents: write to the reusable pipeline")
+
+    # ---- stable release tag filter ----------------------------------------
+    stable = workflows.get("release.yml")
+    if stable:
+        push = workflow_on_block(stable).get("push") or {}
+        if not isinstance(push, dict):
+            push = {}
+        tags = push.get("tags") or []
+        if "branches" in push:
+            violations.fail(
+                "release.yml must trigger on version tags only — remove the branch "
+                "push trigger; an ordinary push to main must never cut a release"
+            )
+        else:
+            violations.ok("release.yml triggers on tag pushes only (no branch trigger)")
+        for tag, expected in STABLE_TAG_CASES:
+            triggers = tag_triggers(tag, tags)
+            if triggers != expected:
+                violations.fail(
+                    f"release.yml: the tag filter must "
+                    f"{'trigger on' if expected else 'exclude'} '{tag}' "
+                    f"(patterns {tags}) — stable releases are vX.Y.Z and "
+                    f"vX.Y.Z-build.N; development (-dev.N) and prerelease "
+                    f"tags stay excluded"
+                )
+            else:
+                violations.ok(
+                    f"release.yml tag filter: {tag} -> "
+                    f"{'triggers' if expected else 'does not trigger'}"
+                )
 
     # ---- ordinary CI stays minimal ---------------------------------------
     ci = workflows.get("ci.yml")

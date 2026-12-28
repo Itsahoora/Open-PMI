@@ -49,7 +49,7 @@ two channel orchestrators, so the logic is never duplicated:
 
 | Channel | Trigger | APK asset | Attached to |
 | ------- | ------- | --------- | ----------- |
-| **Stable** | push to `main` / `v*` tags (`release.yml`) | `Open-PMI-android-stable.apk` | the stable GitHub Release (`vX.Y.Z-build.N` or manual `vX.Y.Z`) |
+| **Stable** | version-tag pushes — `vX.Y.Z` / `vX.Y.Z-build.N` (`release.yml`) | `Open-PMI-android-stable.apk` | the stable GitHub Release (`vX.Y.Z-build.N` or manual `vX.Y.Z`) |
 | **Development** | push to `dev` (`release-dev.yml`) | `Open-PMI-android-dev.apk` | the GitHub **prerelease** (`vX.Y.Z-dev.N`) |
 
 Users download the APK from

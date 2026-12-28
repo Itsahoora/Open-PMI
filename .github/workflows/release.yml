@@ -1,12 +1,22 @@
 name: Release
 
 # Stable releases only.
-# Development and other prerelease tags are handled separately.
+# Ordered tag patterns — GitHub evaluates them in order and the LAST
+# matching pattern wins:
+#   "v*"         — include every version tag;
+#   "!*-*"       — exclude every hyphenated (prerelease) tag;
+#   "v*-build.*" — re-include the documented CI stable format
+#                  vX.Y.Z-build.N.
+# Development (vX.Y.Z-dev.N) and other prerelease tags (rc, beta, …)
+# stay excluded; they belong to release-dev.yml, never this workflow.
+# Ordinary branch pushes (including pushes to main) never trigger a
+# stable release — only version-tag pushes do.
 on:
   push:
     tags:
       - "v*"
       - "!*-*"
+      - "v*-build.*"
 
 permissions:
   contents: write

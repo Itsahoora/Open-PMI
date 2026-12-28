@@ -41,11 +41,11 @@ infrastructure yet.
 
 ### Release pipeline
 
-`.github/workflows/release.yml` runs for every push to `main`, version
-tag (`v*`) or manual dispatch. It builds Windows, Linux and macOS
-artifacts, downloads each platform's ONNX Runtime, and publishes the
-GitHub Release only after all platform jobs finish. Main-branch builds
-use unique tags in the form `v<package-version>-build-<run-number>`.
+`.github/workflows/release.yml` runs for pushes of version tags —
+`vX.Y.Z` or CI-style `vX.Y.Z-build.N` — and never for ordinary pushes to
+`main` (there is no manual-dispatch trigger). It builds Windows, Linux
+and macOS artifacts, downloads each platform's ONNX Runtime, and
+publishes the GitHub Release only after all platform jobs finish.
 These releases publish installers without requiring private signing
 secrets. Signed in-app updater bundles remain disabled until a public
 key, endpoints and repository signing secrets are configured.
